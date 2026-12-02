@@ -662,7 +662,9 @@ export class FunctionResult {
 
   /**
    * Set metadata (`set_meta_data`) scoped to the current function's
-   * `meta_data_token`. Functions sharing a token share the metadata.
+   * `meta_data_token`: each key given replaces the stored one. An agent's
+   * tools share one token, so they share metadata, unless a tool sets its own
+   * `meta_data_token`.
    * @param data - Metadata key-value pairs to set.
    * @returns This instance for chaining.
    */
@@ -831,11 +833,17 @@ export class FunctionResult {
   // ── Functions ───────────────────────────────────────────────────────
 
   /**
-   * Enable or disable SWAIG functions by name.
-   * @param toggles - Array of function name and active state pairs.
+   * Enable or disable SWAIG functions by name, from the next request on.
+   *
+   * A toggle reaches only the functions that share the calling function's
+   * `meta_data_token`, which an agent's tools do unless one sets its own; the
+   * platform ignores any other name.
+   *
+   * @param toggles - Array of function name and active state pairs; `active`
+   *   is `true`, `false`, or a number of calls the function stays on for.
    * @returns This instance for chaining.
    */
-  toggleFunctions(toggles: { function: string; active: boolean }[]): this {
+  toggleFunctions(toggles: { function: string; active: boolean | number }[]): this {
     return this.addAction('toggle_functions', toggles);
   }
 

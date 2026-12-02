@@ -1820,7 +1820,7 @@ console.log(JSON.stringify(result.toDict()));
 | `removeGlobalData` | `(keys: string \| string[]): this` | `{ unset_global_data: keys }` |
 | `setSemanticState` | `(state: Record<string, unknown>): this` | `{ set_global_data: { semantic_state: state } }`. Replaces the state [semantic gates](#semantic-gates) judge, as a whole; send `{}` to reset it |
 | `setSemanticGateMark` | `(name: string): this` | `{ semantic_gate_mark: name }`. Sets a mark that gates with `since: name` judge the dialogue from. The name is 1 to 64 letters, digits or underscores; throws otherwise. Needs a platform release that has it |
-| `setMetadata` | `(data: Record<string, unknown>): this` | `{ set_meta_data: data }` |
+| `setMetadata` | `(data: Record<string, unknown>): this` | `{ set_meta_data: data }`, kept per `meta_data_token`, which an agent's tools share |
 | `removeMetadata` | `(keys: string \| string[]): this` | `{ unset_meta_data: keys }` |
 
 ### SWML Actions
@@ -1838,7 +1838,7 @@ console.log(JSON.stringify(result.toDict()));
 
 | Method | Signature | Emits |
 |--------|-----------|-------|
-| `toggleFunctions` | `(toggles: { function: string; active: boolean }[]): this` | `{ toggle_functions: toggles }` |
+| `toggleFunctions` | `(toggles: { function: string; active: boolean \| number }[]): this` | `{ toggle_functions: toggles }`. Reaches only the functions sharing the calling one's `meta_data_token`, which an agent's tools do; `active` may be a number of calls |
 | `enableFunctionsOnTimeout` | `(enabled?: boolean): this` | `{ functions_on_speaker_timeout: enabled }` (default `true`) |
 | `noBargeNextResponse` | `(): this` | `{ no_barge_next_response: true }`. The next spoken reply plays whole: what the caller says during it is held until after it |
 | `backToBackFunctions` | `(value?: boolean \| 'forever'): this` | `{ back_to_back_functions: value }` (default `true`). Whether the model may call another function right after a function result. Throws for any other value |

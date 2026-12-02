@@ -203,6 +203,14 @@ export class CallSimulator {
   private readonly requestFields: Json;
   private readonly contexts: Record<string, Json>;
   private readonly toggled = new Map<string, boolean>();
+  // The platform keeps meta_data per meta_data_token, and a tool's
+  // toggle_functions reaches only the tools sharing its token: a tool without
+  // one gets a token from its URL
+  private readonly metaData = new Map<string, Json>();
+  private readonly defaultUrl: string;
+  private callingToken = '';
+  // A toggle's number: how many more calls a tool stays on for
+  private readonly toggleCalls = new Map<string, number>();
   private toolCalls = 0;
   private stepFunctions: Set<string>;
   // What the model sees: each call log entry's kind, and which are out of its
@@ -221,7 +229,7 @@ export class CallSimulator {
   private enteredAt: number | null = 0;
   // A post_process result's actions, waiting for the model's reply, and where
   // their call started
-  private deferred: { actions: unknown[]; callStart: number | null } | null = null;
+  private deferred: { actions: unknown[]; callStart: number | null; token: string } | null = null;
   // The current step's instruction entry and its text before expansion, and
   // each instruction's text as the model gets it now, when the platform
   // expanded it again
@@ -257,6 +265,19 @@ export class CallSimulator {
     for (const f of functions) {
       if (isRecord(f) && 'function' in f) this.functions[String(f['function'])] = f;
     }
+    this.defaultUrl = String(asRecord(swaig['defaults'])['web_hook_url'] ?? '');
+    // A tool's own meta_data starts its token's, in the order the SWML lists
+    // them (the functions object puts integer-like names first). A name listed
+    // twice keeps its first place and its last definition, as a dict does.
+    const listed = new Map<string, Json>();
+    for (const f of functions) {
+      if (isRecord(f) && 'function' in f) listed.set(String(f['function']), f);
+    }
+    for (const [name, f] of listed) {
+      if (isRecord(f['meta_data'])) {
+        Object.assign(this.store(this.token(name)), structuredClone(f['meta_data']));
+      }
+    }
     const prompt = ai['prompt'];
     this.contexts = isRecord(prompt) ? (asRecord(prompt['contexts']) as Record<string, Json>) : {};
     this.stepFunctions = new Set(this.tools());
@@ -289,9 +310,10 @@ export class CallSimulator {
     this.inject();
     this.log({ role: 'assistant', content: text }, 'spoken');
     if (this.deferred !== null) {
-      const { actions, callStart } = this.deferred;
+      const { actions, callStart, token } = this.deferred;
       this.deferred = null;
       this.callStart = callStart;
+      this.callingToken = token;
       this.runActions(actions);
       this.callStart = null;
     }
@@ -310,7 +332,9 @@ export class CallSimulator {
    */
   offered(): string[] {
     const offered = Object.keys(this.functions).filter(
-      (name) => this.toggled.get(name) ?? this.stepFunctions.has(name),
+      (name) =>
+        (this.toggled.get(name) ?? this.stepFunctions.has(name)) &&
+        (this.toggleCalls.get(name) ?? 1) > 0,
     );
     const step = this.currentStep();
     if (step && isNonEmpty(step['valid_steps'])) offered.push('next_step');
@@ -344,6 +368,7 @@ export class CallSimulator {
     const callArgs = { ...args };
     this.inject();
     this.callStart = this.callLog.length;
+    this.callingToken = this.token(name);
     this.log(
       {
         role: 'assistant',
@@ -353,7 +378,11 @@ export class CallSimulator {
       'tool_call',
     );
     let outcome: SimulatedCall;
-    if (!this.offered().includes(name)) {
+    const offered = this.offered().includes(name);
+    // A call to a tool toggled on for a number of calls spends one
+    const spent = offered && this.toggleCalls.has(name);
+    if (spent) this.toggleCalls.set(name, this.toggleCalls.get(name)! - 1);
+    if (!offered) {
       outcome = new SimulatedCall(
         name,
         callArgs,
@@ -371,6 +400,10 @@ export class CallSimulator {
       this.log({ role: 'system', content: outcome.toolPrompt }, 'note');
     }
     this.calls.push(outcome);
+    if (spent && !outcome.ran) {
+      // A call that didn't run (its gates refused it) gives it back
+      this.toggleCalls.set(name, (this.toggleCalls.get(name) ?? 0) + 1);
+    }
     this.callStart = null;
     // A call whose result changed the step gets its follow-up request right
     // away, and the new step is injected before it
@@ -529,6 +562,25 @@ export class CallSimulator {
     );
   }
 
+  /**
+   * A token's meta_data, made empty when it has none yet. Without a prototype,
+   * so a `__proto__` key is stored like any other.
+   */
+  private store(token: string): Json {
+    let stored = this.metaData.get(token);
+    if (stored === undefined) {
+      stored = Object.create(null) as Json;
+      this.metaData.set(token, stored);
+    }
+    return stored;
+  }
+
+  /** A tool's meta_data_token: its own, or one from its URL. */
+  private token(name: string): string {
+    const fn = Object.hasOwn(this.functions, name) ? this.functions[name]! : {};
+    return String(fn['meta_data_token'] || fn['web_hook_url'] || this.defaultUrl);
+  }
+
   private request(name: string, args: Json): Json {
     this.toolCalls += 1;
     const request: Json = {
@@ -538,6 +590,8 @@ export class CallSimulator {
       call_id: this.callId,
       tool_call_id: `${this.callId}-tool-${this.toolCalls}`,
       global_data: structuredClone(this.globalData),
+      meta_data_token: this.token(name),
+      meta_data: structuredClone(this.metaData.get(this.token(name)) ?? {}),
       content_type: 'text/swaig',
       version: '2.0',
     };
@@ -552,7 +606,7 @@ export class CallSimulator {
     const given = result['action'] ?? [];
     const actions: unknown[] = Array.isArray(given) ? given : [given];
     if (result['post_process'] && actions.length > 0) {
-      this.deferred = { actions, callStart: this.callStart };
+      this.deferred = { actions, callStart: this.callStart, token: this.callingToken };
       return;
     }
     this.runActions(actions);
@@ -587,9 +641,25 @@ export class CallSimulator {
     } else if (key === 'toggle_functions' && Array.isArray(value)) {
       for (const toggle of value) {
         if (isRecord(toggle) && 'function' in toggle) {
-          this.toggled.set(String(toggle['function']), Boolean(toggle['active'] ?? true));
+          const name = String(toggle['function']);
+          // Only the tools that share the calling tool's token
+          if (this.token(name) !== this.callingToken) continue;
+          let active = toggle['active'] ?? true;
+          this.toggleCalls.delete(name);
+          if (Number.isInteger(active)) {
+            // On for that many more calls
+            this.toggleCalls.set(name, active as number);
+            active = (active as number) > 0;
+          }
+          this.toggled.set(name, Boolean(active));
         }
       }
+    } else if (key === 'set_meta_data' && isRecord(value)) {
+      Object.assign(this.store(this.callingToken), structuredClone(value));
+    } else if (key === 'unset_meta_data') {
+      const stored = this.metaData.get(this.callingToken) ?? {};
+      const names = typeof value === 'string' ? [value] : Array.isArray(value) ? value : [];
+      for (const name of names) delete stored[String(name)];
     } else if (key === 'back_to_back_functions') {
       this.chaining = value;
     } else if (key === 'semantic_gate_mark') {

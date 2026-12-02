@@ -3473,6 +3473,14 @@ export class AgentBase extends SWMLService {
       }
     }
 
+    // The agent's tools share one meta_data_token, so a tool's
+    // toggle_functions reaches the others and they share meta_data. The
+    // platform scopes both by the token, and without one derives it from each
+    // tool's URL, which differs per tool. A tool's own token wins.
+    for (const entry of functions) {
+      if (!Object.hasOwn(entry, 'meta_data_token')) entry['meta_data_token'] = this._metaDataToken;
+    }
+
     if (functions.length) {
       swaigObj['functions'] = functions;
       swaigObj['defaults'] = { web_hook_url: defaultWebhookUrl };
@@ -3630,6 +3638,20 @@ export class AgentBase extends SWMLService {
     }
 
     return this.swmlBuilder.render();
+  }
+
+  /**
+   * The meta_data_token every tool of this agent shares, unless a tool sets
+   * its own: toggle_functions reaches the tools that share the calling tool's
+   * token, and meta_data is kept per token. Stable for the agent (its name and
+   * route, as the Python SDK hashes them), and not a secret: the platform
+   * posts it back with each tool request.
+   * @internal
+   */
+  get _metaDataToken(): string {
+    // The route as the reference stores it: without a trailing slash, so '/' is ''
+    const identity = `${this.name}\n${this.route.replace(/\/+$/, '')}`;
+    return 'sw-' + createHash('sha256').update(identity, 'utf8').digest('hex').slice(0, 32);
   }
 
   // ── Ephemeral copy for dynamic config ───────────────────────────────

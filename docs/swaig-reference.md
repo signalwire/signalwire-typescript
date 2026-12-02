@@ -929,7 +929,7 @@ const r2 = new FunctionResult('The session cache is cleared.')
 
 ### setMetadata
 
-Set metadata (`set_meta_data`) scoped to the current function's `meta_data_token`. Functions that share a token share the metadata. Without a token, the scope is the function.
+Set metadata (`set_meta_data`) scoped to the current function's `meta_data_token`. Each key given replaces the stored one. An agent's tools share one `meta_data_token`, stable for the agent, so they share metadata, unless a tool sets its own with `extraFields: { meta_data_token }`. A function's own `meta_data` starts its token's.
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
@@ -1182,17 +1182,17 @@ const result = new FunctionResult('Order ORD-456 was placed.')
 
 ### toggleFunctions
 
-Enable or disable SWAIG functions by name during the call (`toggle_functions`), to control which tools the model can call.
+Enable or disable SWAIG functions by name during the call (`toggle_functions`), from the next request on, to control which tools the model can call. A toggle reaches only the functions that share the calling function's `meta_data_token`, which an agent's tools do unless one sets its own; any other name is ignored. `active` is `true`, `false`, or a number of calls the function stays on for.
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
-toggleFunctions(toggles: { function: string; active: boolean }[]): this
+toggleFunctions(toggles: { function: string; active: boolean | number }[]): this
 ```
 
 | Parameter          | Type      | Description                              |
 |--------------------|-----------|------------------------------------------|
 | `toggles[].function` | `string`  | The name of the SWAIG function.        |
-| `toggles[].active`   | `boolean` | `true` to enable, `false` to disable. |
+| `toggles[].active`   | `boolean \| number` | `true` to enable, `false` to disable, or a number of calls the function stays on for. |
 
 **Returns:** `this` for chaining.
 

@@ -3,6 +3,30 @@
 All notable changes to `@signalwire/sdk` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## 3.18.0 (2026-12-02)
+
+### Fixed
+
+- `toggleFunctions()` and `setMetadata()` reached no other tool of the
+  agent. The platform scopes both by each tool's `meta_data_token`, and a
+  tool without one gets a token from its URL, so a secure tool, whose URL
+  carries a token of its own, sat in a scope of its own. An agent's tools,
+  DataMap tools included, now share one `meta_data_token`, stable for the
+  agent (a hash of its name and route, the same as the Python SDK's), so a
+  tool's toggle turns its other tools on and off and they share metadata. A
+  tool's own `meta_data_token` (in `extraFields`) still wins.
+
+### Changed
+
+- `toggleFunctions()`'s `active` may be a number of calls the function
+  stays on for.
+- `CallSimulator` scopes toggles and metadata as the platform does: a toggle
+  reaches only the tools that share the calling tool's `meta_data_token`;
+  each tool request carries its token's `meta_data` and the token;
+  `set_meta_data` and `unset_meta_data` change the token's store; a tool's
+  own `meta_data` starts its token's; and a numeric toggle counts down with
+  each call that runs.
+
 ## 3.15.3 (2026-11-23)
 
 ### Fixed
