@@ -92,6 +92,19 @@ const DEFAULT_READ_IDLE_TIMEOUT_SECONDS = 60;
 
 // ── Errors ───────────────────────────────────────────────────────────
 
+// The errors a request abandoned for no data throws: the service couldn't be
+// reached in time, as the gateway tells a browser, not a refusal
+const idleTimeouts = new WeakSet<object>();
+
+/**
+ * Whether `err` is a request abandoned because the chat service sent no data
+ * for the read idle timeout.
+ * @internal
+ */
+export function _isIdleTimeout(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && idleTimeouts.has(err);
+}
+
 /**
  * Base error for AI Chat service failures. Every typed subclass carries the
  * JSON-RPC error `code` (or `null` when the failure rode the success envelope,
@@ -362,9 +375,12 @@ export class AIChatClient {
       disarm();
       if (seconds <= 0) return;
       timer = setTimeout(() => {
-        controller.abort(
-          new AIChatError(null, `no data from the chat service for ${seconds}s; request abandoned`),
+        const err = new AIChatError(
+          null,
+          `no data from the chat service for ${seconds}s; request abandoned`,
         );
+        idleTimeouts.add(err);
+        controller.abort(err);
       }, seconds * 1000);
     };
     const failure = (err: unknown) => (controller.signal.aborted ? controller.signal.reason : err);

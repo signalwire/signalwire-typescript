@@ -3,6 +3,31 @@
 All notable changes to `@signalwire/sdk` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## 3.18.2 (2026-12-11)
+
+### Fixed
+
+- The AI chat gateway answered every `log`, `start` or `end` the chat
+  service refused with a `502 chat service error`. A page reopening a
+  stored handle whose conversation had expired got one. It now answers
+  `404 {"error": "conversation not found"}` for a conversation that's gone,
+  so the page can start a new one; `429` for a rate limit; `409` for a turn
+  still running; and `502` for any other refusal. `end` on a conversation
+  that's already gone answers `{"status": "ended"}`. A chat service it
+  can't reach, or that sends nothing for the client's read idle timeout
+  before it starts answering, is a `502 {"error": "chat service
+  unavailable"}`, `chat` included.
+- `ai_sidecar`'s `direction` takes either leg alone as well as both, as the
+  platform now does; the bundled schema required both.
+
+### Changed
+
+- The AI chat gateway logs each answer it gives for a chat service that
+  refused or couldn't be reached, with the conversation id (never the
+  handle), the method and how long the service took, and warns when the
+  service hasn't started answering after 5 seconds
+  (`SLOW_UPSTREAM_SECONDS`).
+
 ## 3.18.0 (2026-12-02)
 
 ### Fixed

@@ -80,7 +80,14 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import type { Context, HonoRequest } from 'hono';
 import { getLogger } from '../Logger.js';
-import { AIChatClient } from './AIChatClient.js';
+import {
+  AIChatClient,
+  AIChatError,
+  ChatInProgressError,
+  ConversationNotFoundError,
+  RateLimitError,
+  _isIdleTimeout,
+} from './AIChatClient.js';
 
 const logger = getLogger('ai_chat.gateway');
 
@@ -120,6 +127,13 @@ export const MAX_USER_METADATA_BYTES = 8 * 1024;
  * a billed turn.
  */
 export const MAX_MESSAGE_BYTES = 8 * 1024;
+
+/**
+ * The chat service commits its response within a second or two, padding a
+ * slow turn; past this many seconds, the gateway logs that it hasn't started
+ * answering.
+ */
+export const SLOW_UPSTREAM_SECONDS = 5;
 
 /**
  * Limit on a whole request body, in bytes, checked before it's parsed. The
@@ -335,6 +349,12 @@ export async function _readJsonBody(
  * them with that in mind, or put a shared limiter in front.
  */
 export class ChatGateway {
+  /**
+   * Seconds before a chat service that hasn't started answering is logged.
+   * @internal For tests.
+   */
+  static _slowUpstreamSeconds = SLOW_UPSTREAM_SECONDS;
+
   /** The agent config sent on every call. */
   readonly configUrl: string;
   /** The publishable key the browser presents. */
@@ -722,10 +742,14 @@ export class ChatGateway {
    *
    * `start` returns `{ greeting, status, timeout }`, `log` returns
    * `{ messages, timeout, last_activity }` with only the visible dialogue,
-   * and `end` returns `{ status: 'ended' }`. A refusal returns
-   * `{ error: reason }` with the rejection's status, and a failure reaching
-   * the chat service before any reply is sent returns 502
-   * `{ error: 'chat service error' }`, with CORS headers either way. A
+   * and `end` returns `{ status: 'ended' }`, a conversation already gone
+   * included. A refusal returns `{ error: reason }` with the rejection's
+   * status. When the chat service refuses before any reply is sent, a
+   * conversation that's gone is 404 `conversation not found`, a rate limit
+   * 429 `rate limited`, a turn still running 409 `chat in progress`, and any
+   * other refusal 502 `chat service error`; a service it can't reach is 502
+   * `chat service unavailable`. Each comes with CORS headers, and is logged
+   * with the conversation id and how long the service took. A
    * request body over {@link MAX_REQUEST_BODY_BYTES} is answered with 413
    * `{ error: 'request too large' }` without being parsed.
    *
@@ -781,17 +805,24 @@ export class ChatGateway {
       }
       const id = params['id'] as string;
 
+      // So a server log tells a chat service that didn't answer from a
+      // request that never reached the gateway, which the browser can't
+      const started = performance.now();
+      const slow = setTimeout(() => {
+        logger.warn(
+          `chat service hasn't started answering ${method} for conversation ${id} ` +
+            `after ${((performance.now() - started) / 1000).toFixed(1)}s`,
+        );
+      }, ChatGateway._slowUpstreamSeconds * 1000);
       try {
         return await this._forward(c, method, id, params, minted, corsHeaders);
       } catch (err) {
         // Before any of the reply was sent: answer with the CORS headers, so
         // the widget can read the refusal. (A failure after streaming
-        // started can only end the stream.) Only the error's type is logged.
-        logger.error('chat_gateway_upstream_failed', {
-          method,
-          error_type: err instanceof Error ? err.name : typeof err,
-        });
-        return c.json({ error: 'chat service error' }, 502, corsHeaders);
+        // started can only end the stream.)
+        return upstreamFailure(c, err, corsHeaders, method, id, performance.now() - started);
+      } finally {
+        clearTimeout(slow);
       }
     });
 
@@ -808,7 +839,12 @@ export class ChatGateway {
     corsHeaders: Record<string, string>,
   ): Promise<Response> {
     if (method === 'end_conversation') {
-      await this._client.end(id);
+      try {
+        await this._client.end(id);
+      } catch (err) {
+        // One that's already gone is what ending it asks for
+        if (!(err instanceof ConversationNotFoundError)) throw err;
+      }
       return c.json({ status: 'ended' }, 200, corsHeaders);
     }
 
@@ -849,4 +885,44 @@ export class ChatGateway {
     if (minted) headers['X-Chat-Handle'] = minted;
     return new Response(upstream.body, { status: 200, headers });
   }
+}
+
+/**
+ * The browser's answer when the chat service refuses a request or can't be
+ * reached: a conversation that's gone is a 404, so the page can start a new
+ * one; a rate limit a 429; a turn still running a 409; any other refusal a
+ * 502, and a service that can't be reached (or sent nothing for the read idle
+ * timeout) a 502 too. Each is logged with the conversation (never the handle,
+ * a credential), the method and how long it took.
+ */
+function upstreamFailure(
+  c: Context,
+  err: unknown,
+  headers: Record<string, string>,
+  method: string,
+  conversation: string,
+  elapsedMs: number,
+): Response {
+  let status: 404 | 409 | 429 | 502;
+  let reason: string;
+  if (err instanceof ConversationNotFoundError) {
+    [status, reason] = [404, 'conversation not found'];
+  } else if (err instanceof RateLimitError) {
+    [status, reason] = [429, 'rate limited'];
+  } else if (err instanceof ChatInProgressError) {
+    [status, reason] = [409, 'chat in progress'];
+  } else if (err instanceof AIChatError && !_isIdleTimeout(err)) {
+    [status, reason] = [502, 'chat service error'];
+  } else {
+    [status, reason] = [502, 'chat service unavailable'];
+  }
+  let detail = err instanceof Error ? err.name : typeof err;
+  if (err instanceof AIChatError) detail += ` ${err.code}`;
+  const line =
+    `chat service answered ${method} for conversation ${conversation} with ${detail} ` +
+    `after ${(elapsedMs / 1000).toFixed(1)}s; the browser gets ${status}`;
+  // A gone conversation or a busy turn is routine; a 502 is the gateway's problem
+  if (status === 502) logger.warn(line);
+  else logger.info(line);
+  return c.json({ error: reason }, status, headers);
 }
