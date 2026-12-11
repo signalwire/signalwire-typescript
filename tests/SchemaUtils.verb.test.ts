@@ -258,3 +258,30 @@ describe('SchemaUtils — verbs that embed SWML are fully validated', () => {
     expect(b.getVerbValidator('execute')).toBe(validator);
   });
 });
+
+describe('ai_sidecar on one leg (porting-sdk ed41e96)', () => {
+  const schema = new SchemaUtils();
+  const sidecar = (direction: string[]) => ({
+    prompt: 'Take notes.',
+    lang: 'en-US',
+    direction,
+  });
+
+  it('takes either leg alone, or both', () => {
+    for (const direction of [
+      ['remote-caller'],
+      ['local-caller'],
+      ['remote-caller', 'local-caller'],
+    ]) {
+      expect(schema.validateVerb('ai_sidecar', sidecar(direction))).toEqual({
+        valid: true,
+        errors: [],
+      });
+    }
+  });
+
+  it('still refuses an empty list or an unknown leg', () => {
+    expect(schema.validateVerb('ai_sidecar', sidecar([])).valid).toBe(false);
+    expect(schema.validateVerb('ai_sidecar', sidecar(['both'])).valid).toBe(false);
+  });
+});

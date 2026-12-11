@@ -2882,7 +2882,7 @@ export interface AiSidecar {
     lang: string;
     /** LLM model for sidecar tick + close-time summaries. */
     model?: string;
-    /** Both legs are required for sidecar mode. */
+    /** The legs the sidecar hears: either one alone, or both (the default). On one leg, every final transcript from it starts a turn. */
     direction?: ('remote-caller' | 'local-caller')[];
     /** Which leg is the customer (turn-end trigger source). */
     customer_role?: 'remote-caller' | 'local-caller';
@@ -3016,7 +3016,7 @@ export interface AiSidecarConfig {
   lang?: string;
   /** LLM model for sidecar tick + close-time summaries. */
   model?: string;
-  /** Both legs are required for sidecar mode. */
+  /** The legs the sidecar hears: either one alone, or both (the default). On one leg, every final transcript from it starts a turn. */
   direction?: ('remote-caller' | 'local-caller')[];
   /** Which leg is the customer (turn-end trigger source). */
   customer_role?: 'remote-caller' | 'local-caller';

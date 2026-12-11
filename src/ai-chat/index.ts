@@ -32,6 +32,7 @@ export {
   MAX_MESSAGE_BYTES,
   MAX_REQUEST_BODY_BYTES,
   MAX_USER_METADATA_BYTES,
+  SLOW_UPSTREAM_SECONDS,
 } from './ChatGateway.js';
 export type { ChatGatewayOptions } from './ChatGateway.js';
 

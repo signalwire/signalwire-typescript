@@ -15,6 +15,7 @@ import {
   type ChatGatewayOptions,
 } from '../../src/ai-chat/ChatGateway.js';
 import { AgentBase } from '../../src/AgentBase.js';
+import { getLogger } from '../../src/Logger.js';
 
 const CONFIG_URL = 'https://agent.example.com/swml';
 const KEY = 'pk_test_key';
@@ -29,9 +30,18 @@ interface Sent {
 /** A stub chat service that records what the gateway sent. */
 function stubService(opts: { padded?: boolean } = {}) {
   const seen: Sent[] = [];
+  // JSON-RPC error codes to answer a method with, as the service does
+  const failures: Record<string, number> = {};
+  // Milliseconds to wait before answering a method
+  const delays: Record<string, number> = {};
   const fetchImpl = (async (_url: string, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Sent;
     seen.push(body);
+    if (delays[body.method]) await new Promise((r) => setTimeout(r, delays[body.method]));
+    if (failures[body.method] !== undefined) {
+      const error = { code: failures[body.method], message: 'refused' };
+      return new Response(JSON.stringify({ jsonrpc: '2.0', error, id: body.id }), { status: 200 });
+    }
     const result = {
       chat: { response: opts.padded ? 'slow reply' : 'hi there' },
       create_conversation: { status: 'created', initial_message: 'Hi, I am Sigmond.' },
@@ -58,7 +68,7 @@ function stubService(opts: { padded?: boolean } = {}) {
     return new Response(stream, { status: 200 });
   }) as unknown as typeof globalThis.fetch;
   const client = new AIChatClient({ project: 'p', token: 't', url: 'http://svc/', fetchImpl });
-  return { seen, client };
+  return { seen, client, failures, delays };
 }
 
 function makeGateway(
@@ -649,8 +659,8 @@ describe('upstream failures (found in review)', () => {
     });
     const gw = new ChatGateway({ configUrl: CONFIG_URL, key: KEY, allowedOrigins: [SHOP], client });
     const r = await http(gw)({ method: 'start' });
-    expect(r.status).toBe(502);
-    expect(await r.json()).toEqual({ error: 'chat service error' });
+    expect(r.status).toBe(429);
+    expect(await r.json()).toEqual({ error: 'rate limited' });
     expect(r.headers.get('access-control-allow-origin')).toBe(SHOP);
   });
 
@@ -665,8 +675,118 @@ describe('upstream failures (found in review)', () => {
       fetchImpl: down,
     });
     const gw = new ChatGateway({ configUrl: CONFIG_URL, key: KEY, allowedOrigins: [SHOP], client });
-    const r = await http(gw)({ message: 'hi' });
-    expect(r.status).toBe(502);
+    for (const body of [{ message: 'hi' }, { method: 'start' }]) {
+      const r = await http(gw)(body);
+      expect(r.status).toBe(502);
+      expect(await r.json()).toEqual({ error: 'chat service unavailable' });
+      expect(r.headers.get('access-control-allow-origin')).toBe(SHOP);
+    }
+  });
+});
+
+describe('when the chat service refuses or can not be reached (Python 3.18.1, 3.18.2)', () => {
+  const started = async (post: ReturnType<typeof http>): Promise<string> => {
+    const r = await post({ method: 'start' });
+    expect(r.status).toBe(200);
+    return r.headers.get('x-chat-handle')!;
+  };
+
+  it('answers a conversation that is gone with 404, so the page can start a new one', async () => {
+    const svc = stubService();
+    const post = http(makeGateway(svc));
+    const handle = await started(post);
+    svc.failures['chat_log'] = -32001;
+    const r = await post({ method: 'log', handle });
+    expect(r.status).toBe(404);
+    expect(await r.json()).toEqual({ error: 'conversation not found' });
     expect(r.headers.get('access-control-allow-origin')).toBe(SHOP);
+  });
+
+  it('ends a conversation that is already gone', async () => {
+    const svc = stubService();
+    const post = http(makeGateway(svc));
+    const handle = await started(post);
+    svc.failures['end_conversation'] = -32001;
+    const r = await post({ method: 'end', handle });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ status: 'ended' });
+  });
+
+  it.each([
+    [-32005, 429, 'rate limited'],
+    [-32007, 409, 'chat in progress'],
+    [-32009, 502, 'chat service error'],
+    [-32603, 502, 'chat service error'],
+  ])('maps the service refusing with %i to %i', async (code, status, reason) => {
+    const svc = stubService();
+    svc.failures['create_conversation'] = code;
+    const r = await http(makeGateway(svc))({ method: 'start' });
+    expect(r.status).toBe(status);
+    expect(await r.json()).toEqual({ error: reason });
+  });
+
+  it("still relays a chat turn's error under 200, in the body", async () => {
+    const svc = stubService();
+    svc.failures['chat'] = -32001;
+    const r = await http(makeGateway(svc))({ message: 'hello' });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(await r.text()).error.code).toBe(-32001);
+  });
+
+  it('answers an idle chat service as one it can not reach', async () => {
+    const hangs = (async () => new Promise(() => undefined)) as unknown as typeof fetch;
+    const client = new AIChatClient({
+      project: 'p',
+      token: 't',
+      url: 'http://svc/',
+      fetchImpl: hangs,
+      readIdleTimeoutSeconds: 0.05,
+    });
+    const gw = new ChatGateway({ configUrl: CONFIG_URL, key: KEY, allowedOrigins: [SHOP], client });
+    const r = await http(gw)({ method: 'start' });
+    expect(r.status).toBe(502);
+    expect(await r.json()).toEqual({ error: 'chat service unavailable' });
+  });
+
+  it('logs a slow service with the conversation', async () => {
+    const svc = stubService();
+    const gw = makeGateway(svc);
+    const post = http(gw);
+    const handle = await started(post);
+    const conversation = gw.readHandle(handle);
+    svc.delays['chat_log'] = 300;
+    const saved = ChatGateway._slowUpstreamSeconds;
+    ChatGateway._slowUpstreamSeconds = 0.05;
+    const warn = vi.spyOn(getLogger('ai_chat.gateway'), 'warn').mockImplementation(() => {});
+    try {
+      expect((await post({ method: 'log', handle })).status).toBe(200);
+      const lines = warn.mock.calls.map((c) => String(c[0]));
+      expect(
+        lines.some(
+          (l) => l.includes("hasn't started answering chat_log") && l.includes(conversation),
+        ),
+      ).toBe(true);
+    } finally {
+      warn.mockRestore();
+      ChatGateway._slowUpstreamSeconds = saved;
+    }
+  });
+
+  it('logs a failure with the conversation and the time, never the handle', async () => {
+    const svc = stubService();
+    const gw = makeGateway(svc);
+    const post = http(gw);
+    const handle = await started(post);
+    svc.failures['chat_log'] = -32603;
+    const warn = vi.spyOn(getLogger('ai_chat.gateway'), 'warn').mockImplementation(() => {});
+    try {
+      await post({ method: 'log', handle });
+      const line = String(warn.mock.calls.at(-1)?.[0]);
+      expect(line).toContain(gw.readHandle(handle));
+      expect(line).toContain('s; the browser gets 502');
+      expect(line).not.toContain(handle);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

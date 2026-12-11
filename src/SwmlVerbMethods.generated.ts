@@ -91,7 +91,7 @@ declare module './SwmlBuilder.js' {
       /** Operator prompt — POM object, plain string, or {file: path}. */
       prompt: Record<string, unknown>; /** BCP-47 conversation language. Required. */
       lang: string; /** LLM model for sidecar tick + close-time summaries. */
-      model?: string; /** Both legs are required for sidecar mode. */
+      model?: string; /** The legs the sidecar hears: either one alone, or both (the default). On one leg, every final transcript from it starts a turn. */
       direction?: string[]; /** Which leg is the customer (turn-end trigger source). */
       customer_role?: string; /** Webhook URL for transcribe events AND sidecar events. */
       url?: string; /** SWAIG functions and MCP servers. */
