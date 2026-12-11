@@ -131,7 +131,7 @@ own counts, so the effective cap is multiplied by the replica count; set
 them with that in mind, or put a shared limiter in front.</p>
 </div></section><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L337">src/ai-chat/ChatGateway.ts:337</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L351">src/ai-chat/ChatGateway.ts:351</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -151,6 +151,7 @@ them with that in mind, or put a shared limiter in front.</p>
 <a href="#maxnewconversations" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>max<wbr/>New<wbr/>Conversations</span></a>
 <a href="#maxturns" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>max<wbr/>Turns</span></a>
 <a href="#windowseconds" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>window<wbr/>Seconds</span></a>
+<a href="#_slowupstreamseconds" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>_<wbr/>slow<wbr/>Upstream<wbr/>Seconds</span></a>
 </div></section>
 <section class="tsd-index-section">
 <h3 class="tsd-index-heading tsd-anchor-link" id="accessors">Accessors<a href="#accessors" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
@@ -190,7 +191,7 @@ them with that in mind, or put a shared limiter in front.</p>
 <h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>When <code>configUrl</code> is empty.</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L365">src/ai-chat/ChatGateway.ts:365</a></li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L385">src/ai-chat/ChatGateway.ts:385</a></li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="properties-1">Properties<a href="#properties-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -200,56 +201,64 @@ them with that in mind, or put a shared limiter in front.</p>
 <div class="tsd-comment tsd-typography"><p>Listed origins, without trailing slashes.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L343">src/ai-chat/ChatGateway.ts:343</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L363">src/ai-chat/ChatGateway.ts:363</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="configurl"><code class="tsd-tag">Readonly</code><span>config<wbr/>Url</span><a href="#configurl" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">configUrl</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span></div>
 <div class="tsd-comment tsd-typography"><p>The agent config sent on every call.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L339">src/ai-chat/ChatGateway.ts:339</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L359">src/ai-chat/ChatGateway.ts:359</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="conversationtimeout"><span>conversation<wbr/>Timeout</span><a href="#conversationtimeout" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">conversationTimeout</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span></div>
 <div class="tsd-comment tsd-typography"><p>Idle seconds before the service ends a conversation, or null for its default.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L347">src/ai-chat/ChatGateway.ts:347</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L367">src/ai-chat/ChatGateway.ts:367</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="handlettl"><span>handle<wbr/>Ttl</span><a href="#handlettl" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">handleTtl</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span></div>
 <div class="tsd-comment tsd-typography"><p>Seconds a handle stays valid.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L345">src/ai-chat/ChatGateway.ts:345</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L365">src/ai-chat/ChatGateway.ts:365</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="key"><code class="tsd-tag">Readonly</code><span>key</span><a href="#key" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">key</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span></div>
 <div class="tsd-comment tsd-typography"><p>The publishable key the browser presents.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L341">src/ai-chat/ChatGateway.ts:341</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L361">src/ai-chat/ChatGateway.ts:361</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="maxnewconversations"><span>max<wbr/>New<wbr/>Conversations</span><a href="#maxnewconversations" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">maxNewConversations</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span></div>
 <div class="tsd-comment tsd-typography"><p>New conversations allowed per window.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L349">src/ai-chat/ChatGateway.ts:349</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L369">src/ai-chat/ChatGateway.ts:369</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="maxturns"><span>max<wbr/>Turns</span><a href="#maxturns" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">maxTurns</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span></div>
 <div class="tsd-comment tsd-typography"><p>Turns allowed per conversation.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L351">src/ai-chat/ChatGateway.ts:351</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L371">src/ai-chat/ChatGateway.ts:371</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="windowseconds"><span>window<wbr/>Seconds</span><a href="#windowseconds" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">windowSeconds</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span></div>
 <div class="tsd-comment tsd-typography"><p>Window for <code>maxNewConversations</code>, in seconds.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L353">src/ai-chat/ChatGateway.ts:353</a></li></ul></aside></section></section></details>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L373">src/ai-chat/ChatGateway.ts:373</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="_slowupstreamseconds"><code class="tsd-tag">Static</code> <code class="tsd-tag">Internal</code><span>_<wbr/>slow<wbr/>Upstream<wbr/>Seconds</span><a href="#_slowupstreamseconds" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">_slowUpstreamSeconds</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol"> = SLOW_UPSTREAM_SECONDS</span></div>
+<div class="tsd-comment tsd-typography"><p>Seconds before a chat service that hasn't started answering is logged.
+For tests.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L356">src/ai-chat/ChatGateway.ts:356</a></li></ul></aside></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Accessors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="accessors-1">Accessors<a href="#accessors-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -265,7 +274,7 @@ null.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">number</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L426">src/ai-chat/ChatGateway.ts:426</a></li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L446">src/ai-chat/ChatGateway.ts:446</a></li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="methods-1">Methods<a href="#methods-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -289,7 +298,7 @@ null.</p>
 <h4 class="tsd-anchor-link" id="throws-1">Throws<a href="#throws-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>401 when the key is missing or wrong.</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L523">src/ai-chat/ChatGateway.ts:523</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L543">src/ai-chat/ChatGateway.ts:543</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="checkorigin"><span>check<wbr/>Origin</span><a href="#checkorigin" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -314,7 +323,7 @@ leave the header out.</p>
 <h4 class="tsd-anchor-link" id="throws-2">Throws<a href="#throws-2" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>403 for an origin that isn't allowed.</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L504">src/ai-chat/ChatGateway.ts:504</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L524">src/ai-chat/ChatGateway.ts:524</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="close"><span>close</span><a href="#close" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -326,7 +335,7 @@ belongs to the caller and is left open.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L434">src/ai-chat/ChatGateway.ts:434</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L454">src/ai-chat/ChatGateway.ts:454</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="minthandle"><span>mint<wbr/>Handle</span><a href="#minthandle" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -347,7 +356,7 @@ signing, a caller can only present handles this gateway issued.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><p>The handle.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L450">src/ai-chat/ChatGateway.ts:450</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L470">src/ai-chat/ChatGateway.ts:470</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="prepare"><span>prepare</span><a href="#prepare" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -382,7 +391,7 @@ to send, and the new handle when this call created the conversation
 <h4 class="tsd-anchor-link" id="throws-3">Throws<a href="#throws-3" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>When the request is refused.</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L636">src/ai-chat/ChatGateway.ts:636</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L656">src/ai-chat/ChatGateway.ts:656</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="readhandle"><span>read<wbr/>Handle</span><a href="#readhandle" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -406,7 +415,7 @@ the expiry second, both before the id is used.</p>
 signature or an expired handle.</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L467">src/ai-chat/ChatGateway.ts:467</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L487">src/ai-chat/ChatGateway.ts:487</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="readusermetadata"><span>read<wbr/>User<wbr/>Metadata</span><a href="#readusermetadata" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -431,7 +440,7 @@ a shape and a size limit. Absent, null and empty all yield null.</p>
 larger than <a href="../variables/_signalwire_sdk.MAX_USER_METADATA_BYTES.html" class="tsd-kind-variable">MAX_USER_METADATA_BYTES</a> serialized.</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L600">src/ai-chat/ChatGateway.ts:600</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L620">src/ai-chat/ChatGateway.ts:620</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="router"><span>router</span><a href="#router" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -449,17 +458,21 @@ returned in the <code>X-Chat-Handle</code> header, which is why it can be sent
 before the body.</p>
 <p><code>start</code> returns <code>{ greeting, status, timeout }</code>, <code>log</code> returns
 <code>{ messages, timeout, last_activity }</code> with only the visible dialogue,
-and <code>end</code> returns <code>{ status: 'ended' }</code>. A refusal returns
-<code>{ error: reason }</code> with the rejection's status, and a failure reaching
-the chat service before any reply is sent returns 502
-<code>{ error: 'chat service error' }</code>, with CORS headers either way. A
+and <code>end</code> returns <code>{ status: 'ended' }</code>, a conversation already gone
+included. A refusal returns <code>{ error: reason }</code> with the rejection's
+status. When the chat service refuses before any reply is sent, a
+conversation that's gone is 404 <code>conversation not found</code>, a rate limit
+429 <code>rate limited</code>, a turn still running 409 <code>chat in progress</code>, and any
+other refusal 502 <code>chat service error</code>; a service it can't reach is 502
+<code>chat service unavailable</code>. Each comes with CORS headers, and is logged
+with the conversation id and how long the service took. A
 request body over <a href="../variables/_signalwire_sdk.MAX_REQUEST_BODY_BYTES.html" class="tsd-kind-variable">MAX_REQUEST_BODY_BYTES</a> is answered with 413
 <code>{ error: 'request too large' }</code> without being parsed.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Hono</span></h4><p>The Hono app.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L734">src/ai-chat/ChatGateway.ts:734</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L758">src/ai-chat/ChatGateway.ts:758</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="lastactivity"><code class="tsd-tag">Static</code><span>last<wbr/>Activity</span><a href="#lastactivity" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -484,7 +497,7 @@ clock moves on any write.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">number</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span></h4><p>Epoch seconds, or null.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L404">src/ai-chat/ChatGateway.ts:404</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L424">src/ai-chat/ChatGateway.ts:424</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="visiblemessages"><code class="tsd-tag">Static</code><span>visible<wbr/>Messages</span><a href="#visiblemessages" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -508,7 +521,7 @@ restored transcript isn't shown as sent now.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">[]</span></h4><p>The visible turns.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/045ad04b400e2b0371aa5a0711617884ee60cb10/src/ai-chat/ChatGateway.ts#L544">src/ai-chat/ChatGateway.ts:544</a></li></ul></aside></div></li></ul></section></section></details></div>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/d1ba8f4aab379792809229605d4e2a66a6319fd7/src/ai-chat/ChatGateway.ts#L564">src/ai-chat/ChatGateway.ts:564</a></li></ul></aside></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
@@ -527,7 +540,7 @@ restored transcript isn't shown as sent now.</p>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Constructors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Constructors</summary>
 <div><a href="#constructor"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Constructor"><use href="../assets/icons.svg#icon-512"></use></svg><span>constructor</span></a></div></details>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Properties</summary>
-<div><a href="#allowedorigins"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>allowed<wbr/>Origins</span></a><a href="#configurl"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>config<wbr/>Url</span></a><a href="#conversationtimeout"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>conversation<wbr/>Timeout</span></a><a href="#handlettl"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>handle<wbr/>Ttl</span></a><a href="#key"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>key</span></a><a href="#maxnewconversations"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>max<wbr/>New<wbr/>Conversations</span></a><a href="#maxturns"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>max<wbr/>Turns</span></a><a href="#windowseconds"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>window<wbr/>Seconds</span></a></div></details>
+<div><a href="#allowedorigins"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>allowed<wbr/>Origins</span></a><a href="#configurl"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>config<wbr/>Url</span></a><a href="#conversationtimeout"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>conversation<wbr/>Timeout</span></a><a href="#handlettl"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>handle<wbr/>Ttl</span></a><a href="#key"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>key</span></a><a href="#maxnewconversations"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>max<wbr/>New<wbr/>Conversations</span></a><a href="#maxturns"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>max<wbr/>Turns</span></a><a href="#windowseconds"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>window<wbr/>Seconds</span></a><a href="#_slowupstreamseconds"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>_<wbr/>slow<wbr/>Upstream<wbr/>Seconds</span></a></div></details>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Accessors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Accessors</summary>
 <div><a href="#effectivetimeout"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Accessor"><use href="../assets/icons.svg#icon-262144"></use></svg><span>effective<wbr/>Timeout</span></a></div></details>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Methods</summary>
