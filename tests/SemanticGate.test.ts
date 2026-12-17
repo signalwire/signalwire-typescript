@@ -1,8 +1,8 @@
 /**
  * Semantic gates: building them, and the platform's rules for them.
  *
- * The platform refuses a whole function when any of its gates breaks a rule
- * (mod_openai semantic_gates.c), so the SDK checks gates by the same rules when
+ * The platform refuses a whole function when any of its gates breaks a rule,
+ * so the SDK checks gates by the same rules when
  * a tool is defined. These tests follow those rules one by one, as the Python
  * SDK's test_semantic_gates.py does.
  */
@@ -525,5 +525,191 @@ describe('whole definitions, as JSON leaves them', () => {
       gate_fillers: [],
     };
     expect(() => applyGateFields(withList, 'refund', { definition: true })).not.toThrow();
+  });
+});
+
+/**
+ * A gate's visual_input: the caller's video frames the decision model sees
+ * with it. The platform reads true as 1, false as 0, and a whole number from 0
+ * to 5 (ai_visual_input_count); anything else refuses the function. The SDK
+ * refused the key outright in 3.6.0.
+ */
+describe('a gate with visual_input', () => {
+  it.each([true, false, 0, 1, 5, 2.0, -0])('accepts %s, which the platform reads', (value) => {
+    const definition = gateDefinitions([gate({ visual_input: value })], 'verify_id')[0]!;
+    // As sent: JSON writes -0 as 0
+    expect(JSON.stringify(definition['visual_input'])).toBe(JSON.stringify(value));
+  });
+
+  it.each([6, -1, 1.5, '1', null, NaN, Infinity, [1], { n: 1 }])('refuses %s', (value) => {
+    expect(() => gateDefinitions([gate({ visual_input: value })], 'verify_id')).toThrow(
+      'verify_id: gate 1: visual_input must be true, false or a whole number from 0 to 5',
+    );
+  });
+
+  it('is checked before the id, as the platform checks it', () => {
+    expect(() => gateDefinitions([gate({ visual_input: 9, id: 'bad id' })], 'verify_id')).toThrow(
+      'verify_id: gate 1: visual_input must be',
+    );
+  });
+
+  it('is sent by SemanticGate only when it is set', () => {
+    const withFrames = new SemanticGate(
+      'Is the caller holding a photo ID up to the camera in `visual_input`?',
+      0.9,
+      'verify_id was not run.',
+      { visualInput: 2 },
+    );
+    expect(withFrames.visualInput).toBe(2);
+    expect(withFrames.toDict()['visual_input']).toBe(2);
+    expect(withFrames.toDict()).toEqual({
+      question: 'Is the caller holding a photo ID up to the camera in `visual_input`?',
+      threshold: 0.9,
+      on_fail: { response: 'verify_id was not run.' },
+      visual_input: 2,
+    });
+    expect('visual_input' in new SemanticGate('Q?', 0.9, 'no').toDict()).toBe(false);
+    expect(new SemanticGate('Q?', 0.9, 'no', { visualInput: false }).toDict()['visual_input']).toBe(
+      false,
+    );
+  });
+
+  it('checks a SemanticGate the same way', () => {
+    expect(() =>
+      gateDefinitions([new SemanticGate('Q?', 0.9, 'no', { visualInput: 6 })], 'verify_id'),
+    ).toThrow('visual_input must be true, false or a whole number from 0 to 5');
+  });
+
+  it('exports the limit', async () => {
+    const sdk = await import('../src/index.js');
+    expect(sdk.MAX_VISUAL_INPUT).toBe(5);
+  });
+});
+
+/**
+ * A gate's dialogue, history, since, unclear and on_unclear, as the platform
+ * reads them: dialogue is window or proposal without regard to
+ * case, history a whole number from 1 to 100, since a mark name, unclear a
+ * boolean, and on_unclear an output shaped as on_fail. Every gate of a
+ * function must name the same dialogue, history and since, set or not.
+ * From signalwire-python 3.8.0.
+ */
+describe('a gate with dialogue, history, since, unclear and on_unclear', () => {
+  it('sends each only when it is set', () => {
+    const dict = new SemanticGate(
+      'Did the caller say yes to the read-back in `conversation`?',
+      0.6,
+      'place_order was not run.',
+      {
+        unclear: true,
+        onUnclear: new FunctionResult(
+          undefined,
+          false,
+          'place_order was not run.',
+          'Ask the caller again.',
+        ),
+        dialogue: 'proposal',
+        history: 6,
+        since: 'read_back',
+      },
+    ).toDict();
+    expect(dict).toEqual({
+      question: 'Did the caller say yes to the read-back in `conversation`?',
+      threshold: 0.6,
+      on_fail: { response: 'place_order was not run.' },
+      on_unclear: {
+        response: { tool_result: 'place_order was not run.', tool_prompt: 'Ask the caller again.' },
+      },
+      unclear: true,
+      dialogue: 'proposal',
+      history: 6,
+      since: 'read_back',
+    });
+    const plain = new SemanticGate('Q?', 0.9, 'no').toDict();
+    for (const key of ['on_unclear', 'unclear', 'dialogue', 'history', 'since']) {
+      expect(key in plain).toBe(false);
+    }
+  });
+
+  it('refuses an on_unclear without a response', () => {
+    expect(() => new SemanticGate('Q?', 0.5, 'no', { onUnclear: new FunctionResult() })).toThrow(
+      'on_unclear needs a response',
+    );
+  });
+
+  it.each([
+    { dialogue: 'window' },
+    { dialogue: 'Proposal' },
+    { history: 1 },
+    { history: 100 },
+    { history: 20.0 },
+    { unclear: false },
+    { on_unclear: { response: 'Ask again.' } },
+    { since: 'read_back' },
+  ])('accepts %j, which the platform reads', (fields) => {
+    const definition = gateDefinitions([gate(fields)], 'place_order')[0]!;
+    for (const [key, value] of Object.entries(fields)) expect(definition[key]).toEqual(value);
+  });
+
+  it.each([
+    [{ dialogue: 'recent' }, 'dialogue must be window or proposal'],
+    [{ dialogue: 1 }, 'dialogue must be window or proposal'],
+    [{ history: 0 }, 'history must be a whole number from 1 to 100'],
+    [{ history: 101 }, 'history must be a whole number from 1 to 100'],
+    [{ history: 2.5 }, 'history must be a whole number from 1 to 100'],
+    [{ history: '6' }, 'history must be a whole number from 1 to 100'],
+    [{ history: true }, 'history must be a whole number from 1 to 100'],
+    [{ unclear: 'yes' }, 'unclear must be true or false'],
+    [{ on_unclear: 'ask' }, 'on_unclear must be an object'],
+    [{ on_unclear: { response: '' } }, 'on_unclear.response is empty'],
+    [{ since: '' }, 'since must be a mark name of 1 to 64 letters, digits or underscores'],
+    [{ since: 'has space' }, 'since must be a mark name of 1 to 64 letters, digits or underscores'],
+    [{ since: 3 }, 'since must be a mark name of 1 to 64 letters, digits or underscores'],
+    [{ Dialogue: 'window' }, "unknown key 'Dialogue'"],
+  ])('refuses %j: %s', (fields, reason) => {
+    expect(() => gateDefinitions([gate(fields)], 'place_order')).toThrow(
+      `place_order: gate 1: ${reason}`,
+    );
+  });
+
+  it('checks the keys in the order the platform does', () => {
+    expect(() =>
+      gateDefinitions([gate({ dialogue: 'recent', id: 'bad id' })], 'place_order'),
+    ).toThrow('dialogue must be window or proposal');
+  });
+
+  it.each([
+    [{ since: 'read_back' }, {}],
+    [{ since: 'a' }, { since: 'b' }],
+    [{ dialogue: 'proposal' }, {}],
+    [{}, { history: 6 }],
+    [
+      { dialogue: 'window', history: 6 },
+      { dialogue: 'window', history: 7 },
+    ],
+    [{ dialogue: 'window' }, { dialogue: 'proposal' }],
+  ])('needs every gate of a function to judge the same dialogue: %j, %j', (first, second) => {
+    expect(() =>
+      gateDefinitions([gate({ id: 'a', ...first }), gate({ id: 'b', ...second })], 'place_order'),
+    ).toThrow(
+      'place_order: gate 2: dialogue, history and since must be the same on every gate of a function',
+    );
+  });
+
+  it('takes the same dialogue named differently as the same', () => {
+    const gates = gateDefinitions(
+      [
+        gate({ id: 'a', dialogue: 'proposal', history: 6 }),
+        gate({ id: 'b', dialogue: 'PROPOSAL', history: 6.0 }),
+      ],
+      'place_order',
+    );
+    expect(gates).toHaveLength(2);
+  });
+
+  it('exports the limits', async () => {
+    const sdk = await import('../src/index.js');
+    expect(sdk.MAX_GATE_HISTORY).toBe(100);
+    expect([...sdk.GATE_DIALOGUES]).toEqual(['window', 'proposal']);
   });
 });

@@ -5,8 +5,79 @@
  * completion criteria, function restrictions, and navigation rules.
  */
 
+import { getLogger } from './Logger.js';
+import { RESERVED_FUNCTION_NAMES } from './SemanticGate.js';
+
 const MAX_CONTEXTS = 50;
 const MAX_STEPS_PER_CONTEXT = 100;
+
+const log = getLogger('contexts');
+
+/** The most digits an expected answer can name. */
+export const MAX_EXPECTED_DIGITS = 64;
+
+/**
+ * An `expected_answer` as the platform reads it: an exact count of digits, or
+ * a range. {@link expectedAnswer} builds one.
+ */
+export type ExpectedAnswer = { digits: number } | { min_digits: number; max_digits: number };
+
+/**
+ * An `expected_answer` as the platform reads it: `{ digits: N }`, or
+ * `{ min_digits: a, max_digits: b }` with a at most b, each count from 1 to
+ * 64. The platform logs and ignores any other shape.
+ * @param digits - The exact number of digits.
+ * @param opts - Or, without `digits`, the fewest and most digits.
+ * @returns The expected answer.
+ * @throws {Error} For a shape or count the platform would ignore.
+ */
+export function expectedAnswer(
+  digits?: number,
+  opts: { minDigits?: number; maxDigits?: number } = {},
+): ExpectedAnswer {
+  const count = (name: string, value: unknown): number => {
+    if (
+      !Number.isInteger(value) ||
+      (value as number) < 1 ||
+      (value as number) > MAX_EXPECTED_DIGITS
+    ) {
+      throw new Error(
+        `${name} must be a whole number from 1 to ${MAX_EXPECTED_DIGITS}, got ${JSON.stringify(value)}`,
+      );
+    }
+    return value as number;
+  };
+  const { minDigits, maxDigits } = opts;
+  if (digits !== undefined && digits !== null) {
+    if (minDigits !== undefined || maxDigits !== undefined) {
+      throw new Error('expected_answer takes digits, or min_digits and max_digits, not both');
+    }
+    return { digits: count('digits', digits) };
+  }
+  if (minDigits === undefined || maxDigits === undefined) {
+    throw new Error('expected_answer needs digits, or both min_digits and max_digits');
+  }
+  const low = count('min_digits', minDigits);
+  const high = count('max_digits', maxDigits);
+  if (low > high) throw new Error(`min_digits (${low}) must be at most max_digits (${high})`);
+  return { min_digits: low, max_digits: high };
+}
+
+/** A given expected_answer object, checked by the platform's rules. */
+function checkExpectedAnswer(value: unknown): ExpectedAnswer {
+  const keys = new Set(['digits', 'min_digits', 'max_digits']);
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Array.isArray(value) ||
+    Object.keys(value).length === 0 ||
+    Object.keys(value).some((k) => !keys.has(k))
+  ) {
+    throw new Error('expected_answer must be {"digits": N} or {"min_digits": a, "max_digits": b}');
+  }
+  const v = value as Record<string, number | undefined>;
+  return expectedAnswer(v['digits'], { minDigits: v['min_digits'], maxDigits: v['max_digits'] });
+}
 
 /**
  * Valid values for a step's or context's `history` visibility mode.
@@ -18,10 +89,17 @@ const MAX_STEPS_PER_CONTEXT = 100;
  * - `hide`: prior instructions hidden **and** the prior dialogue pulled
  *   out of the model's context. The only way back in is an explicit
  *   `${step_history.*}` reference in the new prompt.
+ * - `isolate`: like `hide`, but only while the agent is in this step: the
+ *   earlier dialogue returns when the step is left, and the earlier step
+ *   instructions stay cleared.
+ * - `spoken`: prior instructions hidden, and every earlier tool call, tool
+ *   result and turn-scoped system note (tool prompts and the like) pulled out
+ *   for the rest of the call; every spoken turn, the caller's and the
+ *   agent's, stays.
  */
-export const HISTORY_MODES = ['keep', 'default', 'hide'] as const;
+export const HISTORY_MODES = ['keep', 'default', 'hide', 'isolate', 'spoken'] as const;
 
-/** One of the three valid `history` visibility modes. */
+/** One of the valid `history` visibility modes. */
 export type HistoryMode = (typeof HISTORY_MODES)[number];
 
 function validateHistory(mode: string): HistoryMode {
@@ -73,6 +151,8 @@ export interface GatherInfoDict {
   completion_action?: string;
   /** Present (true) when every question in this gather defaults to isolated. */
   isolated?: boolean;
+  /** Present (true) when the platform says each question itself. */
+  say_questions?: boolean;
 }
 
 /** Serialized form of a {@link Step} (`Step.toDict()`). */
@@ -97,6 +177,8 @@ export interface StepDict {
   skip_to_next_step?: boolean;
   /** Optional history visibility mode; present only when explicitly set. */
   history?: HistoryMode;
+  /** Optional number of digits the caller's answer has, for the recognizer. */
+  expected_answer?: ExpectedAnswer;
   /** Optional prompt-reset directives for this step. */
   reset?: {
     system_prompt?: string;
@@ -166,10 +248,23 @@ export class GatherQuestion {
    * unset — it is emitted to SWML so it can override an isolated gather.
    */
   isolated?: boolean;
+  /**
+   * The number of digits the answer has, for the recognizer: while this
+   * question is asked, it replaces the step's expected answer.
+   */
+  expectedAnswer?: ExpectedAnswer;
+  /**
+   * Overrides the gather's `sayQuestions` for this one question. Tri-state:
+   * `true` has the platform say it, `false` has the model ask it, `undefined`
+   * (the default) follows the gather. `false` is emitted, so it can override
+   * a gather that says its questions.
+   */
+  say?: boolean;
 
   /**
    * Creates a new GatherQuestion.
-   * @param opts - Question configuration including key, question text, and optional type/confirm/prompt/functions/isolated.
+   * @param opts - Question configuration including key, question text, and optional type/confirm/prompt/functions/isolated/expectedAnswer/say.
+   * @throws {Error} For an `expectedAnswer` the platform would ignore.
    */
   constructor(opts: {
     key: string;
@@ -179,6 +274,8 @@ export class GatherQuestion {
     prompt?: string;
     functions?: string[];
     isolated?: boolean;
+    expectedAnswer?: ExpectedAnswer;
+    say?: boolean;
   }) {
     this.key = opts.key;
     this.question = opts.question;
@@ -189,6 +286,11 @@ export class GatherQuestion {
     // Tri-state: undefined means "inherit the gather_info default". Do NOT
     // collapse to a boolean — `false` must survive to the wire.
     this.isolated = opts.isolated;
+    if (opts.expectedAnswer !== undefined) {
+      this.expectedAnswer = checkExpectedAnswer(opts.expectedAnswer);
+    }
+    // Tri-state: undefined means "as the gather's sayQuestions says"
+    this.say = opts.say;
   }
 
   /**
@@ -203,6 +305,9 @@ export class GatherQuestion {
     if (this.functions) d['functions'] = this.functions;
     // Emitted even when false, so it can override an isolated gather.
     if (this.isolated !== undefined && this.isolated !== null) d['isolated'] = this.isolated;
+    if (this.expectedAnswer !== undefined) d['expected_answer'] = { ...this.expectedAnswer };
+    // Emitted even when false, so it can override a gather that says its questions
+    if (this.say !== undefined && this.say !== null) d['say'] = this.say;
     return d;
   }
 
@@ -224,26 +329,29 @@ export class GatherInfo {
   private completionAction?: string;
   private prompt?: string;
   private isolated: boolean;
+  private sayQuestions: boolean;
 
   /**
    * Creates a new GatherInfo.
-   * @param opts - Optional output key, completion action, prompt, and isolated-default configuration.
+   * @param opts - Optional output key, completion action, prompt, isolated-default and sayQuestions configuration.
    */
   constructor(opts?: {
     outputKey?: string;
     completionAction?: string;
     prompt?: string;
     isolated?: boolean;
+    sayQuestions?: boolean;
   }) {
     this.outputKey = opts?.outputKey;
     this.completionAction = opts?.completionAction;
     this.prompt = opts?.prompt;
     this.isolated = opts?.isolated ?? false;
+    this.sayQuestions = opts?.sayQuestions ?? false;
   }
 
   /**
    * Adds a question to this gather operation.
-   * @param opts - Question configuration including key, question text, and optional type/confirm/prompt/functions/isolated.
+   * @param opts - Question configuration including key, question text, and optional type/confirm/prompt/functions/isolated/expectedAnswer/say.
    * @returns This GatherInfo for chaining.
    */
   addQuestion(opts: {
@@ -254,6 +362,8 @@ export class GatherInfo {
     prompt?: string;
     functions?: string[];
     isolated?: boolean;
+    expectedAnswer?: ExpectedAnswer;
+    say?: boolean;
   }): this {
     this.questions.push(new GatherQuestion(opts));
     return this;
@@ -286,6 +396,7 @@ export class GatherInfo {
     if (this.outputKey) d.output_key = this.outputKey;
     if (this.completionAction) d.completion_action = this.completionAction;
     if (this.isolated) d.isolated = true;
+    if (this.sayQuestions) d.say_questions = true;
     return d;
   }
 
@@ -317,6 +428,8 @@ export class Step {
   private text: string | null = null;
   private stepCriteria: string | null = null;
   private functions: string | string[] | null = null;
+  /** The recognizer's hint for a number the caller is asked for. */
+  private _expectedAnswer: ExpectedAnswer | null = null;
   private validSteps: string[] | null = null;
   private validContexts: string[] | null = null;
   private sections: StepSection[] = [];
@@ -340,6 +453,13 @@ export class Step {
 
   /**
    * Sets raw text content for this step, mutually exclusive with POM sections.
+   *
+   * The platform expands its variables, such as `${global_data.order_total}`,
+   * when the step is entered, and current releases expand it again before a
+   * request whenever a value it reads has changed. Earlier releases, and a
+   * realtime model, keep the values from entry: there, return
+   * `FunctionResult.refreshStep(name)` after a later `updateGlobalData()` to
+   * enter the step again with the new values.
    * @param text - The raw prompt text.
    * @returns This step for chaining.
    */
@@ -496,7 +616,15 @@ export class Step {
    * rather than derive the answer from an earlier one. A question's own
    * `isolated` overrides this. The hidden turns remain in the call log.
    *
-   * @param opts - Optional output key, completion action, prompt, and isolated-default configuration.
+   * `sayQuestions` true has the platform say each question's text itself,
+   * word for word (its `${...}` filled in), when the gather reaches it; the
+   * model doesn't ask it, and is told the caller was just asked it. The
+   * answer still goes through `gather_submit`, the model checking it and
+   * doing any confirm read-back, and it asks again in its own words if the
+   * answer is unclear or the caller stays silent. A question's own `say`
+   * overrides this. A realtime model asks every question itself.
+   *
+   * @param opts - Optional output key, completion action, prompt, isolated-default and sayQuestions configuration.
    * @returns This step for chaining.
    */
   setGatherInfo(opts?: {
@@ -504,6 +632,7 @@ export class Step {
     completionAction?: string;
     prompt?: string;
     isolated?: boolean;
+    sayQuestions?: boolean;
   }): this {
     this.gatherInfo = new GatherInfo(opts);
     return this;
@@ -533,6 +662,8 @@ export class Step {
    *   type/confirm/prompt/functions/isolated. `isolated` overrides the gather's default
    *   for this one question: true hides the sibling Q&A while it is asked, false keeps
    *   it visible even in an isolated gather, omitted inherits the gather's setting.
+   *   `say` true has the platform say this question itself, false has the model ask
+   *   it, overriding the gather's `sayQuestions`; omitted follows the gather.
    * @returns This step for chaining.
    */
   addGatherQuestion(opts: {
@@ -543,6 +674,18 @@ export class Step {
     prompt?: string;
     functions?: string[];
     isolated?: boolean;
+    /**
+     * The number of digits the answer has, for the recognizer, as
+     * {@link expectedAnswer} builds it: `{ digits: 5 }` or
+     * `{ min_digits: 4, max_digits: 6 }`. While this question is asked, it
+     * replaces the step's.
+     */
+    expectedAnswer?: ExpectedAnswer;
+    /**
+     * True for the platform to say this question itself, false for the model
+     * to ask it, overriding the gather's `sayQuestions`; omitted follows the gather.
+     */
+    say?: boolean;
   }): this {
     if (!this.gatherInfo) throw new Error('Must call setGatherInfo() before addGatherQuestion()');
     this.gatherInfo.addQuestion(opts);
@@ -574,6 +717,82 @@ export class Step {
   }
 
   /**
+   * Tell the recognizer how many digits the caller's answer in this step has,
+   * such as a ZIP code or a PIN.
+   *
+   * The recognizer ends its wait for a number once the caller has said that
+   * many digits. A gather question's own expected answer replaces this while
+   * that question is asked. Pass `digits` for an exact count, or `minDigits`
+   * and `maxDigits` for a range, each from 1 to 64. Sent as `expected_answer`;
+   * it needs a platform release that has it.
+   * @param digits - The exact number of digits.
+   * @param opts - Or, without `digits`, the fewest and most digits.
+   * @returns This step for chaining.
+   * @throws {Error} For a count or combination the platform would ignore.
+   */
+  setExpectedAnswer(digits?: number, opts: { minDigits?: number; maxDigits?: number } = {}): this {
+    this._expectedAnswer = expectedAnswer(digits, opts);
+    return this;
+  }
+
+  /**
+   * Whether this step sets its own function list (an array or a string
+   * sentinel such as `'none'`), rather than keeping the one before it.
+   * @internal
+   */
+  _hasFunctionList(): boolean {
+    return this.functions !== null;
+  }
+  /**
+   * The step's own function list: null when it inherits the list before it,
+   * empty for `'none'`.
+   * @internal
+   */
+  _offeredFunctions(): string[] | null {
+    if (Array.isArray(this.functions)) return [...this.functions];
+    return this.functions === 'none' ? [] : null;
+  }
+
+  /**
+   * Whether the step has a reset, which makes it terminal.
+   * @internal
+   */
+  _hasReset(): boolean {
+    return (
+      this.resetSystemPrompt !== null ||
+      this.resetUserPrompt !== null ||
+      this.resetConsolidate ||
+      this.resetFullReset
+    );
+  }
+
+  /**
+   * What the model reads in this step, as `[where, text, tools also offered
+   * there]`: its text, its criteria, and its gather questions.
+   * @internal
+   */
+  _modelTexts(): Array<[string, string, string[]]> {
+    let text = '';
+    try {
+      text = this.renderText();
+    } catch {
+      // A step without text fails validation on its own
+    }
+    const texts: Array<[string, string, string[]]> = [
+      ['text', text, []],
+      ['criteria', this.stepCriteria ?? '', []],
+    ];
+    for (const q of this.gatherInfo?.getQuestions() ?? []) {
+      texts.push([
+        `gather question ${q.key}`,
+        `${q.question} ${q.prompt ?? ''}`,
+        q.functions ?? [],
+      ]);
+    }
+    return texts;
+  }
+
+  /**
    * Returns this step's function whitelist as an array of tool NAMES to
    * validate, or null when there is nothing to validate. A string value
    * (`'none'` and any other string) is a disable-all sentinel — NOT a tool
@@ -583,6 +802,27 @@ export class Step {
   getFunctions(): string[] | null {
     if (this.functions === null) return null;
     return Array.isArray(this.functions) ? this.functions : null;
+  }
+
+  /**
+   * Add to a step another layer made, keeping what it has: `text` goes after
+   * its own (as a section titled `section` when it's written in sections),
+   * and `functions` join its own, in order, once each. For layers that build
+   * on each other's steps, such as the operations module.
+   * @param text - The text to add.
+   * @param functions - The tools to add.
+   * @param section - The section's title, for a step written in sections.
+   * @returns This step for chaining.
+   * @internal
+   */
+  _extend(text: string, functions: readonly string[], section = 'More'): this {
+    if (this.sections.length > 0) {
+      if (text) this.addSection(section, text);
+    } else if (text) {
+      this.setText(this.text ? `${this.text}\n\n${text}` : text);
+    }
+    const had = Array.isArray(this.functions) ? this.functions : [];
+    return this.setFunctions([...new Set([...had, ...functions])]);
   }
 
   /**
@@ -596,7 +836,11 @@ export class Step {
   }
 
   /**
-   * Sets the system prompt to use when resetting context at this step.
+   * Set the system prompt this step's reset loads.
+   *
+   * A step with any reset setting is terminal: when the call enters it, the
+   * platform runs the reset in place of the step's text, and step mode ends
+   * there. Use it for a step that hands the call over to a new prompt.
    * @param systemPrompt - The replacement system prompt text.
    * @returns This step for chaining.
    */
@@ -606,7 +850,11 @@ export class Step {
   }
 
   /**
-   * Sets the user prompt to use when resetting context at this step.
+   * Set the user message this step's reset adds.
+   *
+   * A step with any reset setting is terminal: when the call enters it, the
+   * platform runs the reset in place of the step's text, and step mode ends
+   * there. Use it for a step that hands the call over to a new prompt.
    * @param userPrompt - The replacement user prompt text.
    * @returns This step for chaining.
    */
@@ -616,7 +864,11 @@ export class Step {
   }
 
   /**
-   * Sets whether to consolidate conversation history when resetting at this step.
+   * Set whether this step's reset consolidates the conversation into a summary.
+   *
+   * A step with any reset setting is terminal: when the call enters it, the
+   * platform runs the reset in place of the step's text, and step mode ends
+   * there. Use it for a step that hands the call over to a new prompt.
    * @param consolidate - Whether to consolidate.
    * @returns This step for chaining.
    */
@@ -626,7 +878,12 @@ export class Step {
   }
 
   /**
-   * Sets whether to perform a full conversation reset at this step.
+   * Set whether this step's reset replaces the system prompt, seeded with the
+   * consolidated summary, rather than adding to it.
+   *
+   * A step with any reset setting is terminal: when the call enters it, the
+   * platform runs the reset in place of the step's text, and step mode ends
+   * there. Use it for a step that hands the call over to a new prompt.
    * @param fullReset - Whether to fully reset.
    * @returns This step for chaining.
    */
@@ -638,9 +895,16 @@ export class Step {
   /**
    * Control what the model still sees when this step is entered.
    *
-   * The mode applies at the moment this step is entered and governs
-   * everything that came before it. It does not affect this step's own
-   * turns, which accumulate fresh. Nothing is deleted from the call log.
+   * The mode applies when the step's instructions are injected, before the
+   * next request to the model, and governs everything before it. The exchange
+   * that entered the step stays under `"hide"`, `"isolate"` and `"spoken"`, as
+   * the step's start: the call whose action changed the step, its result,
+   * notes and say. A post_process action's change, which runs after the
+   * model's reply, keeps its call and everything stored from it on, the reply
+   * included. A change by next_step keeps nothing. Platform releases before
+   * this keep nothing under `"hide"` and `"isolate"`. An end step, or one with
+   * a reset, takes no history pass. The mode doesn't affect this step's own turns, which
+   * accumulate fresh. Nothing is deleted from the call log.
    *
    * @param history - One of:
    *   - `"keep"`: clear nothing. Every prior step's instructions and
@@ -650,8 +914,26 @@ export class Step {
    *   - `"hide"`: hide the prior instructions *and* pull the prior dialogue
    *     out of the model's context. Pair it with a `${step_history.*}`
    *     reference in this step's text to choose exactly what comes back.
+   *   - `"isolate"`: like `"hide"` (the earlier dialogue leaves the model's
+   *     context and the earlier step instructions are cleared), but only
+   *     while the agent is in this step. When the agent leaves it, the
+   *     earlier dialogue comes back and this step's own turns stay; the
+   *     earlier instructions stay cleared, and what an earlier `"hide"` step
+   *     hid stays hidden. Entering the step again isolates it again. Use it
+   *     for a step that must see nothing else, such as one that reads back a
+   *     confirmation. A platform without isolate treats it as `"default"`.
+   *   - `"spoken"`: keep the conversation, drop the work. Earlier step
+   *     instructions are cleared, and every earlier tool call, tool result and
+   *     turn-scoped system note (tool prompts, ai-msg injections, a gather's
+   *     preamble) leaves the model's context for the rest of the call. Every
+   *     spoken turn stays: the caller's, the agent's replies and `say`
+   *     actions. An assistant turn that spoke and called a tool keeps its
+   *     words. Use it at a stage boundary where the caller's earlier requests
+   *     must stay but the finished stage's tool results shouldn't. A platform
+   *     without spoken treats it as `"default"`, which keeps the tool
+   *     exchanges.
    * @returns This step for chaining.
-   * @throws {Error} If `history` is not one of the three modes.
+   * @throws {Error} If `history` is not one of these modes.
    */
   setHistory(history: string): this {
     this._history = validateHistory(history);
@@ -689,6 +971,7 @@ export class Step {
     if (this.skipUserTurn) d.skip_user_turn = true;
     if (this._skipToNextStep) d.skip_to_next_step = true;
     if (this._history !== null) d.history = this._history;
+    if (this._expectedAnswer !== null) d.expected_answer = { ...this._expectedAnswer };
 
     const reset: NonNullable<StepDict['reset']> = {};
     if (this.resetSystemPrompt !== null) reset.system_prompt = this.resetSystemPrompt;
@@ -898,8 +1181,9 @@ export class Context {
    * Mark this context as isolated — entering it wipes conversation history.
    *
    * When `isolated=true` and the context is entered via change_context, the
-   * runtime wipes the conversation array. The model starts fresh with only
-   * the new context's systemPrompt + step instructions, with no memory of
+   * runtime calls ai_conversation_restart(), which drops every conversation
+   * entry but the first, the base system prompt. The model starts fresh with
+   * the base prompt and the new context's step instructions, with no memory of
    * prior turns.
    *
    * EXCEPTION — `reset` overrides the wipe:
@@ -1037,9 +1321,10 @@ export class Context {
    * A step's own `setHistory()` overrides this. See {@link Step.setHistory}
    * for what each mode does.
    *
-   * @param history - One of `"keep"`, `"default"`, or `"hide"`.
+   * @param history - One of `"keep"`, `"default"`, `"hide"`, `"isolate"`, or
+   *   `"spoken"`.
    * @returns This context for chaining.
-   * @throws {Error} If `history` is not one of the three modes.
+   * @throws {Error} If `history` is not one of these modes.
    */
   setHistory(history: string): this {
     this._history = validateHistory(history);
@@ -1076,6 +1361,28 @@ export class Context {
     if (this._systemPrompt !== null) return this._systemPrompt;
     if (!this.systemPromptSections.length) return null;
     return this.renderSections(this.systemPromptSections);
+  }
+  /**
+   * The context's prompt, which goes before every step's text.
+   * @internal
+   */
+  _modelPrompt(): string | null {
+    return this.renderPrompt();
+  }
+
+  /**
+   * The reset settings that do nothing because the context has no system
+   * prompt: the platform runs a context's reset only with one.
+   * @internal
+   */
+  _inertResetSettings(): string[] {
+    if (this.renderSystemPrompt() !== null) return [];
+    const settings: Array<[string, unknown]> = [
+      ['consolidate', this._consolidate],
+      ['full_reset', this._fullReset],
+      ['user_prompt', this._userPrompt],
+    ];
+    return settings.filter(([, value]) => value).map(([name]) => name);
   }
 
   private renderSections(sections: StepSection[]): string {
@@ -1147,8 +1454,8 @@ export class Context {
  *   - `next_step(step: enum)`         — present when validSteps is set
  *   - `change_context(context: enum)` — present when validContexts is set
  *
- * Their `enum` schemas are rewritten on every turn to match whatever
- * validSteps / validContexts apply to the current step. You do NOT need
+ * Their `enum` schemas are rewritten when a step loads, to match whatever
+ * validSteps / validContexts apply to that step. You do NOT need
  * to define these tools yourself; they appear automatically.
  *
  * A third native tool — `gather_submit` — is injected during gather_info
@@ -1208,6 +1515,12 @@ export class Context {
 export class ContextBuilder {
   private contexts: Map<string, Context> = new Map();
   private contextOrder: string[] = [];
+  /**
+   * Tools already reported as offered by no step, so a render on every request
+   * doesn't repeat it. The agent shares its own set, so its per-request copies
+   * don't repeat it either.
+   */
+  private unofferedWarned = new Set<string>();
   private agent: { getTool?: (name: string) => unknown; [k: string]: unknown } | null = null;
 
   /**
@@ -1218,6 +1531,16 @@ export class ContextBuilder {
    */
   attachAgent(agent: unknown): this {
     this.agent = agent as typeof this.agent;
+    return this;
+  }
+
+  /**
+   * Record the tools reported as offered by no step in `warned`, a set the
+   * agent keeps for itself and its per-request copies.
+   * @internal
+   */
+  _shareUnofferedWarnings(warned: Set<string>): this {
+    this.unofferedWarned = warned;
     return this;
   }
 
@@ -1458,6 +1781,155 @@ export class ContextBuilder {
             `Fix the tool name or register the missing tool.`,
         );
       }
+
+      const names = registered
+        .map((t) => t?.name)
+        .filter((n): n is string => typeof n === 'string');
+      this.warnUnofferedTools(names);
+      const getFunction = (this.agent as { getFunction?: (name: string) => unknown }).getFunction;
+      this.warnToolMentions(names, (name) =>
+        typeof getFunction === 'function' ? getFunction.call(this.agent, name) : undefined,
+      );
+    }
+
+    this.warnInertResets();
+  }
+
+  /**
+   * The steps whose function list offers `functionName`, as
+   * `[context, step]` pairs in order, including a gather question's functions.
+   *
+   * A step without `setFunctions()` keeps whatever was active before it, so it
+   * isn't counted: what it offers depends on the step the call came from. The
+   * platform's reply to a call of a tool the current step doesn't offer names
+   * the same steps.
+   * @param functionName - The function's name.
+   * @returns The `[context name, step name]` pairs, empty when no step lists it.
+   */
+  stepsOffering(functionName: string): Array<[string, string]> {
+    const found: Array<[string, string]> = [];
+    for (const contextName of this.contextOrder) {
+      const ctx = this.contexts.get(contextName);
+      if (!ctx) continue;
+      for (const [stepName, step] of ctx.getSteps()) {
+        if (stepOffers(step, functionName)) found.push([contextName, stepName]);
+      }
+    }
+    return found;
+  }
+
+  /**
+   * Log, once each, reset settings that don't do what they read as: a step
+   * with a reset is terminal, so its text never runs; and a context's
+   * consolidate, full_reset and user_prompt act only with a system prompt,
+   * whose presence runs the context's reset.
+   */
+  private warnInertResets(): void {
+    for (const contextName of this.contextOrder) {
+      const ctx = this.contexts.get(contextName);
+      if (!ctx) continue;
+      const inert = ctx._inertResetSettings();
+      const contextKey = JSON.stringify(['context', contextName]);
+      if (inert.length > 0 && !this.unofferedWarned.has(contextKey)) {
+        this.unofferedWarned.add(contextKey);
+        log.warn('context_reset_without_system_prompt', {
+          context: contextName,
+          settings: inert,
+          hint:
+            "The platform runs a context's reset only when it has a system_prompt, " +
+            'so these do nothing; add setSystemPrompt().',
+        });
+      }
+      for (const [stepName, step] of ctx.getSteps()) {
+        const key = JSON.stringify(['step', contextName, stepName]);
+        if (this.unofferedWarned.has(key) || !step._hasReset()) continue;
+        this.unofferedWarned.add(key);
+        log.warn('step_reset_is_terminal', {
+          context: contextName,
+          step: stepName,
+          hint:
+            'A step with a reset is terminal: the platform runs the reset in place ' +
+            'of its text and step mode ends there.',
+        });
+      }
+    }
+  }
+
+  /**
+   * Log, once each, a registered tool named where the step doesn't offer it:
+   * in its text, its criteria, its context's prompt (which goes before every
+   * step's text), a gather question, or a gate's output on one of its tools.
+   * The model reads the name and may call a tool it doesn't have. A step
+   * without a function list is skipped: what it offers depends on the step
+   * before it.
+   */
+  private warnToolMentions(registered: string[], definitionOf: (name: string) => unknown): void {
+    const tools = registered.filter(
+      (name) => !RESERVED_FUNCTION_NAMES.has(name) && !RESERVED_NATIVE_TOOL_NAMES.has(name),
+    );
+    if (tools.length === 0) return;
+    for (const contextName of this.contextOrder) {
+      const ctx = this.contexts.get(contextName);
+      if (!ctx) continue;
+      const prompt = ctx._modelPrompt() ?? '';
+      for (const [stepName, step] of ctx.getSteps()) {
+        const list = step._offeredFunctions();
+        if (list === null) continue;
+        const offered = new Set(list);
+        const texts = step._modelTexts();
+        texts.splice(2, 0, ['context prompt', prompt, []]);
+        for (const tool of [...offered].sort()) {
+          for (const [gate, output] of gateTexts(definitionOf(tool))) {
+            texts.push([`${tool} gate ${gate}`, output, []]);
+          }
+        }
+        for (const [where, text, also] of texts) {
+          const named = [...namedTools(text, tools)]
+            .filter((t) => !offered.has(t) && !also.includes(t))
+            .sort();
+          for (const tool of named) {
+            const key = JSON.stringify([contextName, stepName, where, tool]);
+            if (this.unofferedWarned.has(key)) continue;
+            this.unofferedWarned.add(key);
+            log.warn('tool_named_but_not_offered', {
+              context: contextName,
+              step: stepName,
+              where,
+              function: tool,
+              hint:
+                "The model reads this name in a step that doesn't offer the tool. " +
+                "Name only the step's own tools; move the work to the step that offers it.",
+            });
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Log, once per tool, a tool no step can offer: when every step lists its
+   * functions and none lists it, the model never gets it, unless a function
+   * result turns it on.
+   */
+  private warnUnofferedTools(registered: string[]): void {
+    const steps = [...this.contexts.values()].flatMap((c) => [...c.getSteps().values()]);
+    if (steps.length === 0 || steps.some((step) => !step._hasFunctionList())) return;
+    for (const name of registered) {
+      if (
+        this.unofferedWarned.has(name) ||
+        RESERVED_FUNCTION_NAMES.has(name) ||
+        RESERVED_NATIVE_TOOL_NAMES.has(name) ||
+        this.stepsOffering(name).length > 0
+      ) {
+        continue;
+      }
+      this.unofferedWarned.add(name);
+      log.warn('tool_offered_by_no_step', {
+        function: name,
+        hint:
+          'Every step lists its functions and none lists this one, so the model never gets it ' +
+          'unless a function result turns it on (toggle_functions). Add it to the steps that need it.',
+      });
     }
   }
 
@@ -1492,4 +1964,64 @@ export class ContextBuilder {
  */
 export function createSimpleContext(name = 'default'): Context {
   return new Context(name);
+}
+
+/**
+ * The tool names `text` names.
+ *
+ * A name with an underscore, such as `place_order`, counts as a whole word
+ * anywhere. A one-word name, such as `help`, counts only in backticks or before
+ * "(", since it's also an ordinary word.
+ *
+ * @param text - The text: a step's, a prompt's or a tool result's.
+ * @param tools - The tool names to look for.
+ * @returns The names it finds.
+ */
+export function namedTools(text: string | null | undefined, tools: Iterable<string>): Set<string> {
+  const found = new Set<string>();
+  if (!text) return found;
+  for (const name of tools) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = name.includes('_')
+      ? new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`)
+      : new RegExp(`\`${escaped}\`|(?<![A-Za-z0-9_])${escaped}\\(`);
+    if (pattern.test(text)) found.add(name);
+  }
+  return found;
+}
+
+/** Each gate's output text on a tool, as `[gate id, text]`. */
+function gateTexts(definition: unknown): Array<[string, string]> {
+  let gates: unknown;
+  if (definition && typeof definition === 'object') {
+    const fields = (definition as { extraFields?: Record<string, unknown> }).extraFields;
+    gates = fields ? fields['gates'] : (definition as Record<string, unknown>)['gates'];
+  }
+  if (!Array.isArray(gates)) return [];
+  const texts: Array<[string, string]> = [];
+  gates.forEach((gate: unknown, index) => {
+    if (!gate || typeof gate !== 'object' || Array.isArray(gate)) return;
+    const g = gate as Record<string, unknown>;
+    const gateId = String(g['id'] ?? `gate_${index + 1}`);
+    for (const key of ['on_fail', 'on_unclear']) {
+      const output = g[key];
+      let response =
+        output && typeof output === 'object'
+          ? (output as Record<string, unknown>)['response']
+          : undefined;
+      if (response && typeof response === 'object') {
+        const r = response as Record<string, unknown>;
+        response = ['tool_result', 'tool_prompt'].map((k) => String(r[k] ?? '')).join(' ');
+      }
+      if (typeof response === 'string' && response) texts.push([`${gateId} ${key}`, response]);
+    }
+  });
+  return texts;
+}
+
+/** Whether a step's own function list, or one of its gather questions', names `functionName`. */
+function stepOffers(step: Step, functionName: string): boolean {
+  if (step.getFunctions()?.includes(functionName)) return true;
+  const gather = step.getGatherInfo();
+  return !!gather && gather.getQuestions().some((q) => q.functions?.includes(functionName));
 }

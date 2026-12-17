@@ -53,17 +53,21 @@ The reference groups the methods by what they do:
   - [updateGlobalData](#updateglobaldata)
   - [removeGlobalData](#removeglobaldata)
   - [setSemanticState](#setsemanticstate)
+  - [setSemanticGateMark](#setsemanticgatemark)
   - [setMetadata](#setmetadata)
   - [removeMetadata](#removemetadata)
 - [SWML Actions](#swml-actions)
   - [executeSwml](#executeswml)
   - [switchContext](#switchcontext)
   - [swmlChangeStep](#swmlchangestep)
+  - [refreshStep](#refreshstep)
   - [swmlChangeContext](#swmlchangecontext)
   - [swmlUserEvent](#swmluserevent)
 - [Function Control](#function-control)
   - [toggleFunctions](#togglefunctions)
   - [enableFunctionsOnTimeout](#enablefunctionsontimeout)
+  - [noBargeNextResponse](#nobargenextresponse)
+  - [backToBackFunctions](#backtobackfunctions)
   - [updateSettings](#updatesettings)
 - [User Input and History](#user-input-and-history)
   - [simulateUserInput](#simulateuserinput)
@@ -153,11 +157,12 @@ A tool handler receives `(args, rawData, agent)`. `args` holds the parsed argume
 The SDK handles these return values:
 
 - A `FunctionResult`, or a promise that resolves to one: serialized with `toDict()`.
-- A plain object with a `response` key: sent as it is.
-- A plain object without a `response` key: replaced by `{ response: "Function completed successfully" }`.
+- A plain object with a `response` or an `action` key: sent as it is.
+- Any other plain object: the handler's data, sent as its JSON in `response`. An empty object tells the model the outcome is unknown.
+- `undefined` or `null`, as from a handler that returns nothing: `{ response: "Function executed successfully" }`.
 - Any other value, such as a string: converted to a string and sent as the response, with a logged warning.
 
-If the handler throws, the SDK logs the error. It then returns the result of the tool's `onError` hook, or of the agent's `onError()` handler, when either returns a `FunctionResult`. Otherwise it returns the tool's `errorMessage`, or a default apology message.
+A handler that throws `new ToolRefusal(toolResult, toolPrompt?)` declines the call with an outcome it knows, such as an item out of stock: the model gets that `tool_result` and `tool_prompt`. Any other error is logged, not sent. The SDK then returns the result of the tool's `onError` hook, or of the agent's `onError()` handler, when either returns a `FunctionResult`. Otherwise it returns the tool's `errorMessage`, or the unknown-outcome result: the function failed before it finished, so whether it took effect is unknown, with a tool prompt not to tell the caller it worked or that it didn't. A crash can come after the work was done, so the model mustn't read it as a failure. See [defineTool()](api-reference.md#definetoolopts).
 
 Tools registered with `defineTool()` are secure by default. The SWML the agent renders gives each secure tool a per-call token (`__token`). The agent runs the handler only when a `/swaig` request carries a valid token for that function and call. Otherwise it returns a refusal response. Set `swaigSecret` or `SIGNALWIRE_SWAIG_SECRET` so tokens survive a restart and work across replicas. For details, see [Secure Tools (HMAC Tokens)](security.md#secure-tools-hmac-tokens).
 
@@ -513,13 +518,13 @@ Put the call on hold. During a hold, speech detection is paused and the agent do
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
-hold(prompt?: string | number, timeout?: number, step?: string, timeoutStep?: string): this
+hold(prompt?: string | number, timeout?: number | string, step?: string, timeoutStep?: string): this
 ```
 
 | Parameter     | Type               | Default | Description                                                 |
 |---------------|--------------------|---------|-------------------------------------------------------------|
 | `prompt`      | `string \| number` | none    | Instruction for the model to act on before the hold. A number here is read as `timeout`. |
-| `timeout`     | `number`           | `300`   | Hold duration in seconds, clamped to 0 through 900.         |
+| `timeout`     | `number \| string` | `300`   | Hold duration in seconds, clamped to 0 through 900, or a duration such as `'2m'` or `'1:30'`, which the platform reads and limits itself. A blank string throws. |
 | `step`        | `string`           | none    | Step to move to when the call is taken off hold.            |
 | `timeoutStep` | `string`           | none    | Step to move to when the hold times out.                    |
 
@@ -706,20 +711,20 @@ const result = new FunctionResult('The music is stopped.')
 
 ### changeVoice
 
-Change the AI's voice for the rest of the call (`change_voice`). The voice takes the `engine.voice:model` form a language's voice takes, and may be on another engine. It replaces the current language's voice from the next batch of speech on, never mid-utterance, and stays for that language for the rest of the call. A voice that won't open falls back to the fallback voice.
+Change the AI's voice for the rest of the call (`change_voice`). The voice takes the `engine.voice:model` form a language's voice takes, and may be on another engine; or it's a list of up to 8, the first speaking and the rest its fallbacks. It replaces the current language's voice from the next batch of speech on, never mid-utterance, and stays for that language for the rest of the call. A voice that won't open falls back to the fallback voice.
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
-changeVoice(voice: string): this
+changeVoice(voice: string | string[]): this
 ```
 
 | Parameter | Type     | Description                                            |
 |-----------|----------|--------------------------------------------------------|
-| `voice`   | `string` | The voice as `engine.voice:model`, such as `elevenlabs.rachel`. |
+| `voice`   | `string \| string[]` | The voice as `engine.voice:model`, such as `elevenlabs.rachel`, or a list of up to 8, the first speaking. |
 
 **Returns:** `this` for chaining.
 
-**Throws:** `Error` when `voice` is empty or only whitespace. The platform would ignore it.
+**Throws:** `Error` when `voice` is empty or only whitespace, or names more than 8. The platform would ignore it.
 
 **Example:**
 
@@ -785,12 +790,12 @@ Set how many milliseconds of silence after detected speech finalize speech recog
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
-setEndOfSpeechTimeout(milliseconds: number): this
+setEndOfSpeechTimeout(milliseconds: number | string): this
 ```
 
 | Parameter      | Type     | Description                       |
 |----------------|----------|-----------------------------------|
-| `milliseconds` | `number` | Timeout in milliseconds.          |
+| `milliseconds` | `number \| string` | Timeout in milliseconds, or a duration such as `'1.5s'`. |
 
 **Returns:** `this` for chaining.
 
@@ -807,12 +812,12 @@ Set how many milliseconds after the last speech detection event recognition is f
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
-setSpeechEventTimeout(milliseconds: number): this
+setSpeechEventTimeout(milliseconds: number | string): this
 ```
 
 | Parameter      | Type     | Description                       |
 |----------------|----------|-----------------------------------|
-| `milliseconds` | `number` | Timeout in milliseconds.          |
+| `milliseconds` | `number \| string` | Timeout in milliseconds, or a duration such as `'1.5s'`. |
 
 **Returns:** `this` for chaining.
 
@@ -822,6 +827,8 @@ setSpeechEventTimeout(milliseconds: number): this
 const result = new FunctionResult('The event timeout is set.')
   .setSpeechEventTimeout(3000);
 ```
+
+Both take a duration as well as a number of milliseconds, such as `'1.5s'`, `'500ms'` or `'2m'`. So does every AI param counted in milliseconds (`attention_timeout`, `inactivity_timeout`, `end_of_speech_timeout` and the rest), while `hard_stop_time` and `hold()`'s timeout, counted in seconds, take `'20m'`, `'1h30m'`, `'1.5m'` or `'1:30'`. A bare number keeps its old meaning.
 
 ## Data Management
 
@@ -849,7 +856,7 @@ const result = new FunctionResult('The customer record is loaded.')
 
 ### setSemanticState
 
-Set the state the call's semantic gates judge, besides the dialogue: `global_data.semantic_state` (sent as `set_global_data`). It replaces the state as a whole: to change one field, send the whole state with that field changed, and send `{}` to reset it. Keep it to what the application has established, such as an order the caller confirmed, rather than what the caller claims. It's the only global data copied into the decision model's state; a gate question can still bring in other global data with a `${global_data.x}` template. See [Semantic gates](api-reference.md#semantic-gates).
+Set the state the call's semantic gates judge, besides the dialogue: `global_data.semantic_state` (sent as `set_global_data`). It replaces the state as a whole: to change one field, send the whole state with that field changed, and send `{}` to reset it. Keep it to what the application has established, such as an order the caller confirmed, rather than what the caller claims. It's the only global data copied into the decision model's state; a gate question can still bring in other global data with a `${global_data.x}` template. A change starts a proposal, the dialogue of a gate with `dialogue: 'proposal'`, as of the start of the result's action list, so a `say` anywhere in the same result, such as the read-back, is in it. Set the state before the `say` all the same: when the caller talks over a `say`, the platform skips the rest of the result's actions, so a state set after it could be lost. Platform releases before the whole-list rule also date a proposal from its own action object, which the same order covers. `Proposal` (see [Conversation Patterns](conversation_patterns.md#confirming-a-change)) does this. See [Semantic gates](api-reference.md#semantic-gates).
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
@@ -868,6 +875,29 @@ setSemanticState(state: Record<string, unknown>): this
 const result = new FunctionResult('The order is confirmed.').setSemanticState({
   order: { item: 'large pepperoni', confirmed: true },
 });
+```
+
+### setSemanticGateMark
+
+Set a mark that semantic gates with `since: name` judge the dialogue from: the agent's first turn at or after it, at most the gate's `history` entries (`semantic_gate_mark`). The mark is set as of the start of the result's action list, so a `say` anywhere in the same result is after it, and setting it again moves it. Platform releases before this set it as of the start of its own action object: set it before `say` there. Marks last for the call; the platform keeps a call's 16 newest. It needs a platform release that has it. See [Semantic gates](api-reference.md#semantic-gates).
+
+<!-- snippet: no-compile API signature reference, not runnable code -->
+```typescript
+setSemanticGateMark(name: string): this
+```
+
+| Parameter | Type     | Description                                         |
+|-----------|----------|-----------------------------------------------------|
+| `name`    | `string` | The mark's name, 1 to 64 letters, digits or underscores. |
+
+**Returns:** `this` for chaining.
+
+**Throws:** `Error` for any other name, which the platform would refuse.
+
+**Example:**
+
+```typescript
+const result = new FunctionResult('Read the order back.').setSemanticGateMark('read_back');
 ```
 
 ### removeGlobalData
@@ -899,7 +929,7 @@ const r2 = new FunctionResult('The session cache is cleared.')
 
 ### setMetadata
 
-Set metadata (`set_meta_data`) scoped to the current function's `meta_data_token`. Functions that share a token share the metadata. Without a token, the scope is the function.
+Set metadata (`set_meta_data`) scoped to the current function's `meta_data_token`. Each key given replaces the stored one. An agent's tools share one `meta_data_token`, stable for the agent, so they share metadata, unless a tool sets its own with `extraFields: { meta_data_token }`. A function's own `meta_data` starts its token's.
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
@@ -1077,6 +1107,29 @@ const result = new FunctionResult('The premium plan is confirmed. Collect paymen
   .swmlChangeStep('collect_payment');
 ```
 
+### refreshStep
+
+Enter the current step again, so its text shows new global data. A step's text is expanded when the step is entered. Platform releases that re-expand it rewrite it in place before a request when a value it reads changes; on earlier releases, and with a realtime model, its `${global_data.*}` values are the ones from entry. There, after `updateGlobalData()` changes one, add `refreshStep()` with the current step's name, after the update, and the model gets the step's text again with the new values. It's the same action as `swmlChangeStep(stepName)`: entering a step starts it over, and its `history` mode applies again.
+
+<!-- snippet: no-compile API signature reference, not runnable code -->
+```typescript
+refreshStep(stepName: string): this
+```
+
+| Parameter  | Type     | Description                  |
+|------------|----------|------------------------------|
+| `stepName` | `string` | The name of the current step. |
+
+**Returns:** `this` for chaining.
+
+**Example:**
+
+```typescript
+const result = new FunctionResult('Added the drink.')
+  .updateGlobalData({ order_total: '$14.50' })
+  .refreshStep('take_order');
+```
+
 ### swmlChangeContext
 
 Move the conversation to another context (`change_context`). The context must exist in the agent's contexts, which you define with `defineContexts()`. A change from a tool isn't limited by `setValidContexts()`.
@@ -1129,17 +1182,17 @@ const result = new FunctionResult('Order ORD-456 was placed.')
 
 ### toggleFunctions
 
-Enable or disable SWAIG functions by name during the call (`toggle_functions`), to control which tools the model can call.
+Enable or disable SWAIG functions by name during the call (`toggle_functions`), from the next request on, to control which tools the model can call. A toggle reaches only the functions that share the calling function's `meta_data_token`, which an agent's tools do unless one sets its own; any other name is ignored. `active` is `true`, `false`, or a number of calls the function stays on for.
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
-toggleFunctions(toggles: { function: string; active: boolean }[]): this
+toggleFunctions(toggles: { function: string; active: boolean | number }[]): this
 ```
 
 | Parameter          | Type      | Description                              |
 |--------------------|-----------|------------------------------------------|
 | `toggles[].function` | `string`  | The name of the SWAIG function.        |
-| `toggles[].active`   | `boolean` | `true` to enable, `false` to disable. |
+| `toggles[].active`   | `boolean \| number` | `true` to enable, `false` to disable, or a number of calls the function stays on for. |
 
 **Returns:** `this` for chaining.
 
@@ -1182,9 +1235,50 @@ const r2 = new FunctionResult('Wait for the caller to answer.')
   .enableFunctionsOnTimeout(false);
 ```
 
+### noBargeNextResponse
+
+Have the next spoken reply play whole, such as a read-back the caller should hear in full before answering (`no_barge_next_response`). Until a reply that speaks has played, the caller's words neither cut it nor cancel its request: they're held and delivered after it. For semantic gates, an answer begun during the reply reads as cutting it at that point, as a barge would. Needs a platform release that has the action.
+
+<!-- snippet: no-compile API signature reference, not runnable code -->
+```typescript
+noBargeNextResponse(): this
+```
+
+**Returns:** `this` for chaining.
+
+**Example:**
+
+```typescript
+const result = new FunctionResult('Read the order back to the caller.').noBargeNextResponse();
+```
+
+### backToBackFunctions
+
+Set whether the model may call another function right after a function result, without answering in words first (`back_to_back_functions`). `'forever'`, the call's default, chains freely. `false` makes the model answer in words after a function result. `true`, while chaining is off, allows one more chain, and then it's off again; it never lowers `'forever'`. The setting lasts for the call, one set by a gate's `on_fail` too: after a refused gate turns it off, a later result sets `'forever'` to turn it back on, or every later tool result needs words after it. `Proposal`'s results do this. Realtime models don't read it.
+
+<!-- snippet: no-compile API signature reference, not runnable code -->
+```typescript
+backToBackFunctions(value?: boolean | 'forever'): this
+```
+
+| Parameter | Type                    | Default | Description                       |
+|-----------|-------------------------|---------|-----------------------------------|
+| `value`   | `boolean \| 'forever'` | `true`  | The chaining setting for the call. |
+
+**Returns:** `this` for chaining.
+
+**Throws:** `Error` for any other value, which the platform ignores.
+
+**Example:**
+
+```typescript
+// A read-back the caller must answer before anything else runs
+const result = new FunctionResult('Read the order back to the caller.').backToBackFunctions(false);
+```
+
 ### updateSettings
 
-Update AI settings during the call (`settings`). The platform validates the keys. The Python SDK's reference lists `temperature`, `top-p`, `max-tokens`, `frequency-penalty`, `presence-penalty`, `confidence` and `barge-confidence`.
+Update the model's settings for the rest of the call (`settings`). The platform validates the keys: the model's parameters, such as `temperature`, `top-p`, `max-tokens`, `frequency-penalty` and `presence-penalty`, and `confidence` or `barge-confidence`. Each key you name replaces its current value; every other setting keeps its value, including the ones set for the prompt. A key the model doesn't take is ignored. A key can't be removed: to undo one, set it to the value you want, such as the model's default. Platform releases before this reset every key you don't name to the model's default.
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
@@ -1745,7 +1839,7 @@ const result = new FunctionResult('The held caller is being reconnected.')
 
 ### pay
 
-Start a payment collection flow on the call. The SDK emits an inline SWML document that sets `ai_response` with the `set` verb and then runs the `pay` verb. The payment connector at `paymentConnectorUrl` processes the payment.
+Start a payment collection flow on the call. The SDK emits an inline SWML document that runs the `pay` verb and then sets `ai_response` with the `set` verb, so its `${pay_result}` is the payment's status: `set` expands it when it runs. The payment connector at `paymentConnectorUrl` processes the payment.
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
@@ -1792,7 +1886,7 @@ pay(opts: {
 | `opts.validCardTypes`      | `string`             | `'visa mastercard amex'`              | Space-separated list of accepted card types.                    |
 | `opts.parameters`          | `PaymentParameter[]` | none                                  | Name-value pairs for the payment connector.                     |
 | `opts.prompts`             | `PaymentPrompt[]`    | none                                  | Custom prompts for payment steps.                               |
-| `opts.aiResponse`          | `string`             | Text that references `${pay_result}`  | Set as `ai_response` before the `pay` verb runs.                |
+| `opts.aiResponse`          | `string`             | Text that references `${pay_result}`  | Set as `ai_response` after the `pay` verb, so `${pay_result}` in it is the payment's outcome. |
 
 The SDK sends `timeout`, `max_attempts`, `min_postal_code_length`, `security_code` and `postal_code` as strings, as the platform reads them: its SWML validator requires strings for `security_code` and `postal_code`, and the pay request reads all five as strings. The bundled SWML schema types some of them as integers and booleans, but the platform's own checks win. The SDK checks each input first: `timeout`, `maxAttempts` and `minPostalCodeLength` must be integers or numeric strings, and `securityCode` a boolean or `'true'` or `'false'`. A SWML variable reference such as `'${pay_timeout}'` is sent as written. The default `aiResponse` is `The payment status is ${pay_result}, do not mention anything else about collecting payment if successful.`
 
