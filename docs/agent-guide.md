@@ -151,7 +151,7 @@ Every option except `name` is optional:
 | `agentId` | `string` | 16 random hex characters | Identifier for this agent instance. |
 | `suppressLogs` | `boolean` | `false` | Turn off all SDK logging in the process, not only this agent's. |
 | `configFile` | `string` | none | Path to a JSON config file. Its `service` section supplies `route`, `host` and `port` when the constructor doesn't. |
-| `schemaPath` | `string` | bundled schema | Path to a SWML JSON Schema file that verbs are validated against, in place of the bundled schema. |
+| `schemaPath` | `string` | bundled schema | Path to a SWML JSON Schema file that verbs are validated against, in place of the bundled schema. One that can't be loaded throws when the agent is created, naming the path and the cause. |
 | `schemaValidation` | `boolean` | `true` | `false` turns off the validation of verbs, as `SWML_SKIP_SCHEMA_VALIDATION=true` does. |
 | `enablePostPromptOverride` | `boolean` | `false` | Add a basic-auth `POST /post_prompt_override` route. Its `post_prompt` field replaces the agent's post-prompt for every later call. |
 | `checkForInputOverride` | `boolean` | `false` | Add a basic-auth `/check_for_input` route (GET and POST) that returns `{ ok: true, received: <body> }`. |
@@ -373,7 +373,7 @@ A handler runs on Node's event loop. Synchronous or CPU-heavy work in a handler 
 
 ### Slow tools and the webhook timeout
 
-SignalWire waits up to 30 seconds to connect to a SWAIG function's webhook and up to 120 seconds for its reply. When a request fails, times out or gets an error response (5xx), it sends the same request again, up to 3 more times, a second apart. So a slow or failing tool can run more than once, and the caller hears nothing from it in the meantime.
+SignalWire waits up to 30 seconds to connect to a SWAIG function's webhook and up to 120 seconds for its reply. When a request fails, times out or gets an error response (5xx), it sends the same request again, up to 3 more times, a second apart. The agent answers such a retry with the first attempt's result, and one that arrives while the first is still running waits for it (`setToolResendDedupe()`), so the tool doesn't run twice while the agent keeps that result: in its process, for 10 minutes, up to 1,024 results. The caller still hears nothing from it in the meantime.
 
 Answer within a few seconds. When the work takes longer, start it without awaiting it, return at once with a reply that tells the model the result is on its way, and send the result into the call when it's ready with the REST API's `calling.ai_message` (`calling.aiMessage()` on a `RestClient`):
 
@@ -414,7 +414,7 @@ agent.defineTool({
 });
 ```
 
-The message goes into the AI session as the given role (`system`, `user` or `assistant`); `system` keeps the result from reading as something the caller said. Catch errors in the work you don't await: the SDK can't catch them once the handler has returned, and an unhandled rejection can stop the Node process. This pattern is for asynchronous I/O: leaving out `await` doesn't move synchronous or CPU-heavy work off Node's event loop. Because a request can arrive twice, make tools safe to run twice: for example, key work that's already running by `call_id` and arguments, and join it instead of starting it again.
+The message goes into the AI session as the given role (`system`, `user` or `assistant`); `system` keeps the result from reading as something the caller said. Catch errors in the work you don't await: the SDK can't catch them once the handler has returned, and an unhandled rejection can stop the Node process. This pattern is for asynchronous I/O: leaving out `await` doesn't move synchronous or CPU-heavy work off Node's event loop. The retry dedupe keeps its record in the agent's process. With several processes or replicas behind a load balancer, a retry can reach another one and run the tool again, so make tools that change things safe to run twice: for example, key work that's already running by `call_id` and arguments, and join it instead of starting it again.
 
 ### Tool Parameters
 
@@ -462,7 +462,7 @@ agent.defineTool({
 
 When the SDK renders the SWML, it adds a `__token` query parameter to each secure tool's `web_hook_url`. The token is an HMAC over the call ID, the function name and an expiry. On each `/swaig` request, the SDK checks the signature, the call ID and the expiry before it runs the handler. A request with no token, or with no `call_id` in its body, is refused like a wrong token. The refusal is a normal SWAIG response whose text says the token is invalid or expired.
 
-The token proves that the request came from SWML this agent rendered for that call. It doesn't replace basic auth or the webhook signature check.
+The token proves that the request came from SWML this agent rendered for that call. It doesn't replace basic auth or the webhook signature check. A chat session fetches its SWML under the conversation's id and can send requests under the chat service's own call id, with the conversation's id as `conversation_id`, so the SDK accepts a token minted for either one.
 
 By default, each process generates its own signing secret at startup. A restart then invalidates the tokens of calls in progress, and two replicas can't check each other's tokens. Set the same `swaigSecret`, or `SIGNALWIRE_SWAIG_SECRET`, on every replica and keep it across restarts.
 
@@ -611,6 +611,33 @@ agent.setLanguages([
   { name: 'French', code: 'fr-FR', voice: 'fr-FR-Neural2-A' },
 ]);
 ```
+
+### Fallback Voices
+
+A voice can be a list of up to 8 voices in the combined `engine.voice:model` form. The first speaks; the rest are its fallbacks, tried in order when it fails, then the platform's own last resort. A list is sent as it is, so it takes no `engine` or `model`. A single voice in that form is split into `voice`, `engine` and `model`. `FunctionResult.changeVoice()` takes a list too, and so does each voice of `setMultilingual()`'s languages.
+
+```typescript
+agent.addLanguage({
+  name: 'English',
+  code: 'en-US',
+  voice: ['elevenlabs.rachel:eleven_turbo_v2_5', 'rime.spore', 'gcloud.en-US-Neural2-F'],
+});
+```
+
+`setAgentVoice()` sets the agent's own voice, for a language with none of its own, and `setFallbackVoice()` the voices tried once a language's or the agent's have all failed, before the platform's own last resort. Each takes one voice or a list of up to 8, and `null` clears it.
+
+```typescript
+agent.setAgentVoice(['elevenlabs.rachel:eleven_turbo_v2_5', 'rime.spore']);
+agent.setFallbackVoice('gcloud.en-US-Neural2-C');
+```
+
+`setDefaultVoice()` gives a voice to every language that has none: one voice, a list, or an object of language codes to either, with a `default` entry for the rest. A language matches by its exact code, then its base language (`es` for `es-MX`), then `default`. With no multilingual languages of its own, the object's languages become them. A voice the agent gives a language itself wins.
+
+```typescript
+agent.setDefaultVoice({ es: 'elevenlabs.lucia', default: ['rime.spore', 'gcloud.en-US-Neural2-F'] });
+```
+
+When a voice fails on a call, RELAY's `calling.error` event (`CallingErrorEvent`) says which voice failed and why (`errorReason`), and which took over: `fallbackIndex` is its place in the list, 0 being the voice that was speaking, and `fallbackSource` is where it came from (`voice`, `fallback_voice` or `platform`). `fatal` is true when no voice is left.
 
 ### Pronunciation
 
@@ -806,7 +833,18 @@ agent.addPerCallConfig((_query, _body, headers, copy) => {
 });
 ```
 
-`setDynamicConfigCallback()` replaces every callback registered so far, including those from `addPerCallConfig()`.
+`setDynamicConfigCallback()` replaces every callback registered so far, including those from `addPerCallConfig()`, so the order of the two calls matters:
+
+<!-- snippet: no-compile fragment; a and b stand for callbacks -->
+```typescript
+agent.addPerCallConfig(a);
+agent.setDynamicConfigCallback(b); // only b runs
+
+agent.setDynamicConfigCallback(a);
+agent.addPerCallConfig(b); // a, then b
+```
+
+A base class that registers with `addPerCallConfig()`, the composable form, is wiped by a subclass that calls `setDynamicConfigCallback()` afterwards. A class that can't know what its bases registered should use `addPerCallConfig()`.
 
 ### Rejecting a Call
 
@@ -903,7 +941,7 @@ class MyAgent extends AgentBase {
 
 The SDK takes the summary from `body.summary`, then `body.post_prompt_data.parsed[0]`, then `body.post_prompt_data.raw` parsed as JSON. The second argument is the whole request body. With a dynamic config callback set, `onSummary` runs on the per-request copy.
 
-A `POST /post_prompt` needs the `__token` that the SDK put in the SWML's `post_prompt_url` for that call. A missing or wrong token gets `403`.
+A `POST /post_prompt` needs the `__token` that the SDK put in the SWML's `post_prompt_url` for that call. A missing or wrong token gets `403`. A token minted for the request's `conversation_id` is accepted too, since a chat session's summary arrives under the chat service's own call id.
 
 ### Post-Prompt LLM Parameters
 

@@ -89,6 +89,14 @@ const TS_MODULE_ALIASES: Record<string, string> = {
   'src/SslConfig.ts': 'signalwire.core.security_config',
   'src/SwaigFunction.ts': 'signalwire.core.swaig_function',
   'src/SemanticGate.ts': 'signalwire.core.semantic_gate',
+  // The voice-agent toolkit (reference 3.8.0): its modules, one file each
+  'src/AiEvents.ts': 'signalwire.core.ai_events',
+  'src/ToolMiddleware.ts': 'signalwire.core.tool_middleware',
+  'src/speech/numbers.ts': 'signalwire.speech.numbers',
+  'src/speech/spelling.ts': 'signalwire.speech.spelling',
+  'src/patterns/Proposal.ts': 'signalwire.patterns.proposal',
+  'src/patterns/RequestList.ts': 'signalwire.patterns.request_list',
+  'src/testing/CallSimulator.ts': 'signalwire.testing.call_simulator',
   'src/SwmlBuilder.ts': 'signalwire.core.swml_builder',
   'src/SWMLHandler.ts': 'signalwire.core.swml_handler',
   'src/SWMLService.ts': 'signalwire.core.swml_service',
@@ -127,6 +135,28 @@ const TS_MODULE_ALIASES: Record<string, string> = {
   'src/prefabs/FAQBotAgent.ts': 'signalwire.prefabs.faq_bot',
   'src/prefabs/InfoGathererAgent.ts': 'signalwire.prefabs.info_gatherer',
   'src/prefabs/ReceptionistAgent.ts': 'signalwire.prefabs.receptionist',
+  // The operations module (signalwire.operations), one TS file per reference
+  // module; its class names (Message, Messages, Change, Field) are shared with
+  // RELAY and REST, so each file is pinned rather than found by class name.
+  'src/operations/agent.ts': 'signalwire.operations.agent',
+  'src/operations/appointments.ts': 'signalwire.operations.appointments',
+  'src/operations/decimal.ts': 'signalwire.operations.money',
+  'src/operations/index.ts': 'signalwire.operations',
+  'src/operations/messages.ts': 'signalwire.operations.messages',
+  'src/operations/model.ts': 'signalwire.operations.model',
+  'src/operations/money.ts': 'signalwire.operations.money',
+  'src/operations/outbound.ts': 'signalwire.operations.outbound',
+  'src/operations/pack.ts': 'signalwire.operations.agent',
+  'src/operations/payments.ts': 'signalwire.operations.payments',
+  'src/operations/record.ts': 'signalwire.operations.record',
+  'src/operations/wording.ts': 'signalwire.operations.wording',
+  'src/operations/infobot/continuity.ts': 'signalwire.operations.infobot.continuity',
+  'src/operations/infobot/index.ts': 'signalwire.operations.infobot',
+  'src/operations/infobot/knowledge.ts': 'signalwire.operations.infobot.knowledge',
+  'src/operations/infobot/legs.ts': 'signalwire.operations.infobot.legs',
+  'src/operations/infobot/livecall.ts': 'signalwire.operations.infobot.livecall',
+  'src/prefabs/FrontDeskAgent.ts': 'signalwire.prefabs.front_desk',
+  'src/prefabs/PersonalAssistantAgent.ts': 'signalwire.prefabs.personal_assistant',
   'src/prefabs/SurveyAgent.ts': 'signalwire.prefabs.survey',
   'src/livewire/index.ts': 'signalwire.livewire',
   // Top-level barrel: ``src/index.ts`` exposes Python's package-level
@@ -185,6 +215,9 @@ const CLASS_MODULE_OVERRIDES: Record<string, string> = {
  *  in signatures, else the drift gate sees a spurious missing-port/missing-reference). */
 const METHOD_NAME_ALIASES: Record<string, Record<string, string>> = {
   'signalwire.relay.call.Call': { pass: 'pass_' },
+  // Write: TS objects compare with equals() and print with toString(); the
+  // reference's __eq__ and __repr__ (lock-step with enumerate-surface.ts).
+  'signalwire.operations.model.Write': { equals: '__eq__', to_string: '__repr__' },
   // (AgentServer `log` → `logger` rename REMOVED 2026-07-25 — lock-step with
   // enumerate-surface.ts. The reference no longer records the per-instance `logger`
   // accessor; logging is a MODULE-LEVEL capability (ALLOWLIST_DISCIPLINE §8 owner
@@ -259,6 +292,9 @@ const MIXIN_PROJECTIONS: Record<string, [string, string[]]> = {
       'set_language_params',
       'set_languages',
       'set_multilingual',
+      'set_default_voice',
+      'set_agent_voice',
+      'set_fallback_voice',
       'set_native_functions',
       'set_param',
       'set_params',
@@ -266,6 +302,7 @@ const MIXIN_PROJECTIONS: Record<string, [string, string[]]> = {
       'set_prompt_llm_params',
       'set_pronunciations',
       'set_semantic_gates',
+      'set_unavailable_function_response',
       'update_global_data',
     ],
   ],
@@ -316,7 +353,15 @@ const MIXIN_PROJECTIONS: Record<string, [string, string[]]> = {
   ],
   ToolMixin: [
     'signalwire.core.mixins.tool_mixin',
-    ['define_tool', 'on_function_call', 'register_swaig_function'],
+    [
+      'add_tool_middleware',
+      'define_native_tool',
+      'define_tool',
+      'on_function_call',
+      'register_swaig_function',
+      'set_nullable_optional_parameters',
+      'set_tool_resend_dedupe',
+    ],
   ],
   ToolRegistry: [
     'signalwire.core.agent.tools.registry',
@@ -390,9 +435,51 @@ const GENERAL_OPTIONS_UNFOLD: Set<string> = new Set([
   'signalwire.core.semantic_gate.apply_gate_fields',
   // dialogue_turns — Python's roles/drop_echo are keyword-only.
   'signalwire.core.post_prompt.dialogue_turns',
+  // The voice-agent toolkit (reference 3.8.0): keyword-only options.
+  'signalwire.core.post_prompt.caller_turns',
+  'signalwire.core.contexts.expected_answer',
+  'signalwire.core.contexts.Step.set_expected_answer',
+  'signalwire.patterns.proposal.Proposal.__init__',
+  'signalwire.patterns.proposal.Proposal.propose',
+  'signalwire.patterns.request_list.RequestList.__init__',
+  'signalwire.speech.numbers.say_digits',
+  'signalwire.speech.numbers.say_last_digits',
+  'signalwire.speech.spelling.read_spelled',
+  'signalwire.speech.spelling.spelling_variants',
+  'signalwire.testing.call_simulator.CallSimulator.__init__',
+  'signalwire.testing.call_simulator.RequestRecorder.__init__',
+  'signalwire.testing.call_simulator.SimulatedCall.__init__',
   'signalwire.ai_chat.gateway.ChatGateway.prepare',
   'signalwire.ai_chat.handoff.HandoffRouter.register',
   // relay Call per-verb convenience methods — Python keyword-only args + **kwargs.
+  // The operations module: keyword-only options, each options interface's
+  // members in the reference's order.
+  'signalwire.operations.agent.Operations.__init__',
+  'signalwire.operations.agent.Operations.identify',
+  'signalwire.operations.agent.Operations.lookup',
+  'signalwire.operations.agent.Operations.offer',
+  'signalwire.operations.agent.Operations.operation',
+  'signalwire.operations.agent.Operations.phase',
+  'signalwire.operations.agent.Operations.transfer_with',
+  // ServiceAgent's own registration methods (the reference's e648d8d), the same
+  // keyword-only options as Operations'
+  'signalwire.operations.agent.ServiceAgent.lookup',
+  'signalwire.operations.agent.ServiceAgent.offer',
+  'signalwire.operations.agent.ServiceAgent.operation',
+  'signalwire.operations.agent.ServiceAgent.phase',
+  'signalwire.operations.appointments.Appointments.__init__',
+  'signalwire.operations.infobot.continuity.Continuity.__init__',
+  'signalwire.operations.infobot.continuity.build_seed',
+  'signalwire.operations.infobot.knowledge.InfoBotKnowledge.add_rule',
+  'signalwire.operations.infobot.knowledge.InfoBotKnowledge.use_search_service',
+  'signalwire.operations.infobot.legs.LegStore.__init__',
+  'signalwire.operations.infobot.legs.LegStore.set_store',
+  'signalwire.operations.infobot.livecall.say_into_call',
+  'signalwire.operations.messages.Messages.__init__',
+  'signalwire.operations.model.Refuse.__init__',
+  'signalwire.operations.outbound.Dialer.__init__',
+  'signalwire.operations.outbound.calling_hours',
+  'signalwire.operations.payments.Payments.__init__',
   'signalwire.relay.call.Call.ai',
   'signalwire.relay.call.Call.ai_hold',
   'signalwire.relay.call.Call.ai_message',
@@ -431,7 +518,194 @@ const GENERAL_OPTIONS_UNFOLD: Set<string> = new Set([
   'signalwire.relay.client.RelayClient.dial',
   'signalwire.relay.client.RelayClient.send_message',
 ]);
+/**
+ * Named TS types the reference records differently, keyed `<src subpath>:<Name>`.
+ * A function-type alias the reference also declares as a named alias is recorded
+ * by that name (typeToString() would expand it to its callable), and a data-shape
+ * interface the reference passes as a plain dict is recorded as that dict.
+ */
+/**
+ * A REFERENCE_TYPE_FOLDS value for a data-shape interface the reference passes as
+ * `dict[str, T]`: recorded as `dict<string,T>` when every field's type is T (or T
+ * is any), else as the dict of a field's other type, so the drift shows.
+ */
+const recordShape = (valueType: string): string => `<record-shape:${valueType}>`;
+const REFERENCE_TYPE_FOLDS: Record<string, string> = {
+  // tool_middleware.py: `ToolMiddleware = Callable[...]`, `CallNext = Callable[...]`
+  'ToolMiddleware:ToolMiddleware': 'class:signalwire.core.tool_middleware.ToolMiddleware',
+  'ToolMiddleware:CallNext': 'class:signalwire.core.tool_middleware.CallNext',
+  // AgentBase.on_ai_event(handler: Callable[..., Any])
+  'AgentBase:AiEventHandler': 'callable<list<any>,any>',
+  // CallSimulator(gates: GateCallback | None)
+  'testing/CallSimulator:GateCallback': 'class:signalwire.testing.call_simulator.GateCallback',
+  // speech_finals()/SpeechLog.finals() return list[dict[str, Any]], and
+  // RequestList.pending()/as_text() list[dict[str, str]]: a data-shape interface
+  // is recorded as the dict of its fields' type (RECORD_SHAPE)
+  'AiEvents:SpeechFinal': recordShape('any'),
+  'patterns/RequestList:NotedRequest': recordShape('string'),
+  // The operations module's type aliases, which the oracle records nominally
+  // (`Turn = dict[str, Any]` is `class:...Turn`), and its `Callable[..., Any]`
+  // callbacks, which the port types precisely.
+  'operations/infobot/continuity:Turn': 'class:signalwire.operations.infobot.continuity.Turn',
+  'operations/infobot/legs:Leg': 'class:signalwire.operations.infobot.legs.Leg',
+  'operations/infobot/knowledge:Result': 'class:signalwire.operations.infobot.knowledge.Result',
+  'operations/outbound:Check': 'class:signalwire.operations.outbound.Check',
+  'operations/agent:TransferFunction': 'callable<list<any>,any>',
+  'operations/agent:WriteFunction': 'callable<list<any>,any>',
+  'operations/agent:OperationsHandler': 'callable<list<any>,any>',
+  'operations/agent:FindFunction': 'callable<list<any>,any>',
+  'operations/agent:LoadFunction': 'callable<list<any>,any>',
+  'operations/agent:DescribeFunction': 'callable<list<any>,any>',
+  'operations/agent:PrefillFunction': 'callable<list<any>,any>',
+};
 const UNFOLD_ALL = process.env.UNFOLD_ALL === '1';
+
+/** Where the reference annotates a sync-or-async result as `T | Awaitable[T]`, so
+ *  the port's `T | Promise<T>` is recorded with the same Awaitable arm. */
+const AWAITABLE_UNION_CTX: readonly string[] = [
+  // InfoBotKnowledge(search: Callable[[str], list[Result] | Awaitable[list[Result]]] | None)
+  'signalwire.operations.infobot.knowledge.InfoBotKnowledge.__init__',
+];
+
+/**
+ * An options object the reference spreads into named parameters that aren't all
+ * keyword-only: a dataclass's positional-or-keyword fields, or a positional
+ * first one (`ServiceAgent(name, *, role)`). `param` is the TS parameter to
+ * unfold (any name), `members` its properties in the reference's order
+ * (inherited ones included, read through the checker), the first `positional`
+ * of them positional. `varargs` names a list parameter that is the reference's
+ * `*name` (a TS rest parameter can't be followed by options). Keyed by ctx.
+ */
+interface OptionsUnfoldSpec {
+  param?: string;
+  members?: readonly string[];
+  positional?: number;
+  varargs?: readonly string[];
+  /** True when the bag's other members are the reference's `**kwargs` (passed on); else any member not listed fails. */
+  open?: boolean;
+}
+const OPTIONS_UNFOLD_SPEC: Record<string, OptionsUnfoldSpec> = {
+  'signalwire.operations.agent.ServiceAgent.__init__': {
+    param: 'opts',
+    // The agent's and Operations' options, passed on as the reference's **kwargs
+    open: true,
+    members: ['name', 'role'],
+    positional: 1,
+  },
+  'signalwire.prefabs.front_desk.FrontDeskAgent.__init__': {
+    param: 'opts',
+    // The agent's and Operations' options, passed on as the reference's **kwargs
+    open: true,
+    members: [
+      'name',
+      'role',
+      'departments',
+      'appointments',
+      'messages',
+      'knowledge',
+      'callerId',
+      'deskWording',
+    ],
+    positional: 1,
+  },
+  'signalwire.prefabs.personal_assistant.PersonalAssistantAgent.__init__': {
+    param: 'opts',
+    // The agent's and Operations' options, passed on as the reference's **kwargs
+    open: true,
+    members: [
+      'name',
+      'role',
+      'owner',
+      'reach',
+      'available',
+      'messages',
+      'appointments',
+      'knowledge',
+      'callerId',
+      'ringSeconds',
+      'answerSeconds',
+      'whisperVoice',
+      'whisperLanguage',
+      'acceptKey',
+      'tool',
+      'assistantWording',
+    ],
+    positional: 1,
+  },
+  'signalwire.operations.infobot.knowledge.InfoBotKnowledge.__init__': {
+    param: 'opts',
+    members: [
+      'search',
+      'tool',
+      'description',
+      'resultLimit',
+      'grounding',
+      'contact',
+      'contactTool',
+      'contactFields',
+      'contactAnyOf',
+      'wording',
+      'context',
+      'step',
+    ],
+    positional: 1,
+  },
+  // Dataclasses: every field positional-or-keyword
+  'signalwire.operations.model.Change.__init__': {
+    param: 'opts',
+    members: [
+      'readBack',
+      'touches',
+      'writes',
+      'money',
+      'currency',
+      'done',
+      'after',
+      'afterWhy',
+      'then',
+    ],
+    positional: 9,
+  },
+  'signalwire.operations.model.Field.__init__': {
+    param: 'opts',
+    members: ['required', 'ask'],
+    positional: 2,
+  },
+  'signalwire.operations.messages.Message.__init__': {
+    param: 'fields',
+    members: ['text', 'name', 'number', 'to', 'callId', 'accountId'],
+    positional: 6,
+  },
+  'signalwire.operations.payments.PaymentResult.__init__': {
+    param: 'fields',
+    members: ['result', 'amount', 'currency', 'description', 'payingFor', 'details'],
+    positional: 6,
+  },
+  // offer(*tools, before_identity=..., steps=...): the tools list is the *tools
+  'signalwire.operations.agent.Operations.offer': { varargs: ['tools'] },
+  'signalwire.operations.agent.ServiceAgent.offer': { varargs: ['tools'] },
+};
+
+/**
+ * The members of an options object's type: an inline type literal's, or a named
+ * interface's (`opts: ProposalOptions`), so an exported options interface unfolds
+ * the same as the literal it names. Null for any other type.
+ */
+function optionsObjectMembers(
+  node: ts.TypeNode,
+  checker: ts.TypeChecker,
+): readonly ts.TypeElement[] | null {
+  if (ts.isTypeLiteralNode(node)) return node.members;
+  if (!ts.isTypeReferenceNode(node) || node.typeArguments) return null;
+  let sym = checker.getSymbolAtLocation(node.typeName);
+  if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym);
+  const decl = sym?.declarations?.[0];
+  if (decl && ts.isInterfaceDeclaration(decl) && !decl.heritageClauses) return decl.members;
+  if (decl && ts.isTypeAliasDeclaration(decl) && ts.isTypeLiteralNode(decl.type)) {
+    return decl.type.members;
+  }
+  return null;
+}
 
 // Hand-written methods whose Python reference is a PURE ``**kwargs``/``**params``
 // passthrough — ``def m(self, **params: Any)`` with NO exploded keyword set. The
@@ -463,6 +737,9 @@ const KWARGS_TAIL_ONLY: Set<string> = new Set([
   // hoistRequestOptionsBeforeVarKeyword so it aligns with the reference.)
   'signalwire.rest._base.ReadResource.list',
   'signalwire.rest._base.ReadResource.paginate',
+  // ServiceAgent.identify(self, **kwargs) passes them on to Operations.identify:
+  // the port's options object is that tail.
+  'signalwire.operations.agent.ServiceAgent.identify',
   'signalwire.rest._base.CrudWithAddresses.list_addresses',
 ]);
 
@@ -941,6 +1218,40 @@ function translateType(
     }
   }
 
+  // Named TS types recorded as the reference records them (REFERENCE_TYPE_FOLDS).
+  {
+    const foldSym = type.aliasSymbol ?? type.getSymbol();
+    const foldFile = foldSym?.declarations?.[0]?.getSourceFile().fileName;
+    if (foldSym && foldFile) {
+      const folded = REFERENCE_TYPE_FOLDS[`${srcSubpath(foldFile)}:${foldSym.getName()}`];
+      const shape = folded?.match(/^<record-shape:(.+)>$/);
+      if (shape) {
+        const expected = shape[1]!;
+        if (expected === 'any') return 'dict<string,any>';
+        // The fields' types, so a field that changes type still shows as drift
+        const fieldTypes = [
+          ...new Set(
+            checker
+              .getPropertiesOfType(type)
+              .map((p) =>
+                translateType(
+                  checker.getTypeOfSymbolAtLocation(p, p.valueDeclaration ?? p.declarations![0]!),
+                  checker,
+                  aliases,
+                  `${context}.${p.getName()}`,
+                ),
+              ),
+          ),
+        ].sort();
+        // A field of another type is recorded as that type (a union holding the
+        // expected one would still compare equal), so the drift shows
+        const other = fieldTypes.find((t) => t !== expected);
+        return `dict<string,${other ?? expected}>`;
+      }
+      if (folded !== undefined) return folded;
+    }
+  }
+
   // Stripped flags
   if (type.flags & ts.TypeFlags.String) return 'string';
   if (type.flags & ts.TypeFlags.Number) return 'float';
@@ -957,8 +1268,16 @@ function translateType(
   if (type.flags & ts.TypeFlags.NumberLiteral) return 'float';
   if (type.flags & ts.TypeFlags.BooleanLiteral) return 'bool';
   // Generic type parameter (T, U, ...). Python doesn't carry generic
-  // type variables in signatures; resolve to `any`.
-  if (type.flags & ts.TypeFlags.TypeParameter) return 'any';
+  // type variables in signatures. One with a default resolves to it, the
+  // type a caller who doesn't choose gets (AgentServer<T = AgentBase>
+  // hosts AgentBase, as the reference annotates); others resolve to `any`.
+  if (type.flags & ts.TypeFlags.TypeParameter) {
+    const decl = type.symbol?.declarations?.find(ts.isTypeParameterDeclaration);
+    if (decl?.default) {
+      return translateType(checker.getTypeFromTypeNode(decl.default), checker, aliases, context);
+    }
+    return 'any';
+  }
   // ``this`` types — fluent-API returns. Resolve to a class reference for
   // the owning declaration.
   if ((type as any).flags & 0x100000000 || typeStr === 'this') {
@@ -1006,6 +1325,22 @@ function translateType(
       return hasNullish ? `optional<${inner}>` : inner;
     }
     const parts = filtered.map((t) => translateType(t, checker, aliases, context));
+    // `T | Promise<T>` (a result now or later) is the reference's
+    // `T | Awaitable[T]`: the Promise arm, unwrapped to T above, is Awaitable
+    filtered.forEach((t, i) => {
+      // Only where the reference annotates it so (AWAITABLE_UNION_CTX): elsewhere
+      // it types an async-or-not callback by its result alone
+      if (!AWAITABLE_UNION_CTX.some((c) => context.startsWith(c))) return;
+      if (t.getSymbol()?.getName() !== 'Promise' || parts[i] === 'void') return;
+      if (
+        parts.some(
+          (other, j) =>
+            j !== i && other === parts[i] && filtered[j]!.getSymbol()?.getName() !== 'Promise',
+        )
+      ) {
+        parts[i] = 'class:Awaitable';
+      }
+    });
     const u = `union<${parts.join(',')}>`;
     return hasNullish ? `optional<${u}>` : u;
   }
@@ -1073,7 +1408,26 @@ function translateType(
       const pType = checker.getTypeOfSymbolAtLocation(p, p.valueDeclaration ?? p.declarations![0]);
       return translateType(pType, checker, aliases, context);
     });
-    const ret = translateType(sig.getReturnType(), checker, aliases, context);
+    let ret = translateType(sig.getReturnType(), checker, aliases, context);
+    // The program runs without strictNullChecks, which absorbs `| null` from a
+    // resolved type: read a nullable return off the callback's written type
+    // (`(r: Result) => string | null` is the reference's Callable[..., str | None])
+    const written = sig.getDeclaration()?.type;
+    if (
+      written &&
+      ts.isUnionTypeNode(written) &&
+      written.types.some(
+        (t) =>
+          t.kind === ts.SyntaxKind.NullKeyword ||
+          t.kind === ts.SyntaxKind.UndefinedKeyword ||
+          (ts.isLiteralTypeNode(t) && t.literal.kind === ts.SyntaxKind.NullKeyword),
+      ) &&
+      ret !== 'any' &&
+      ret !== 'void' &&
+      !ret.startsWith('optional<')
+    ) {
+      ret = `optional<${ret}>`;
+    }
     return `callable<list<${params.join(',')}>,${ret}>`;
   }
 
@@ -1314,6 +1668,9 @@ function collectClass(
 
     const snakeRaw = camelToSnake(native);
     const snake = methodAliases?.[snakeRaw] ?? snakeRaw;
+    // A dunder the surface aliases to (Write.equals is __eq__): the signature
+    // oracle records no dunder but __init__
+    if (snake !== snakeRaw && snake.startsWith('__')) continue;
     if (methods[snake] !== undefined) continue; // already emitted (overload or get/set pair)
 
     try {
@@ -2083,7 +2440,21 @@ function canonForParamNode(
     // on the parameter symbol, not the type node) — so translateType does NOT wrap
     // it in `optional<…>` (e.g. `extras?: Record<…>` → `dict<string,any>`,
     // `status_events?: (…)[]` → `list<union<…>>`, un-wrapped). Match that.
-    return translateType(checker.getTypeAtLocation(param), checker, aliases, ctx);
+    const canonParam = translateType(checker.getTypeAtLocation(param), checker, aliases, ctx);
+    // The program is built non-strict, so a written `| null` is erased from the
+    // type; a param declared to take null is the reference's Optional[...]
+    if (
+      typeNode &&
+      ts.isUnionTypeNode(typeNode) &&
+      typeNode.types.some(
+        (t) => ts.isLiteralTypeNode(t) && t.literal.kind === ts.SyntaxKind.NullKeyword,
+      ) &&
+      canonParam !== 'any' &&
+      !canonParam.startsWith('optional<')
+    ) {
+      return `optional<${canonParam}>`;
+    }
+    return canonParam;
   }
   // Options-member fallback: resolve the written type node and translate it the
   // same way (NO manual optional wrap) so an unfolded member matches what the
@@ -2147,9 +2518,11 @@ function signatureFromMethod(
   // is a keyword-passing bag; it can't express Python's positional affordance).
   // Generated resources (genResource) have their own richer unfold below;
   // constructors keep the TS options-object idiom.
+  // Constructors keep the TS options-object idiom unless allowlisted by name.
   const shouldGeneralUnfold =
-    !isCtor && !genResource && (UNFOLD_ALL || GENERAL_OPTIONS_UNFOLD.has(ctx));
+    !genResource && (GENERAL_OPTIONS_UNFOLD.has(ctx) || (!isCtor && UNFOLD_ALL));
   let didGeneralUnfold = false;
+  const unfoldSpec = OPTIONS_UNFOLD_SPEC[ctx];
 
   for (const p of m.parameters) {
     if (!p.name || !ts.isIdentifier(p.name)) continue;
@@ -2174,15 +2547,57 @@ function signatureFromMethod(
       });
       continue;
     }
+    // An options object unfolded by its spec (OPTIONS_UNFOLD_SPEC): the named
+    // members, inherited ones included, the first `positional` of them positional.
+    if (unfoldSpec?.param === native && unfoldSpec.members) {
+      const objType = checker.getTypeAtLocation(p);
+      // A closed bag's every member is the reference's: one not listed fails here
+      // rather than escape the comparison
+      if (!unfoldSpec.open) {
+        const unlisted = checker
+          .getPropertiesOfType(objType)
+          .map((prop) => prop.getName())
+          .filter((n) => !unfoldSpec.members!.includes(n));
+        if (unlisted.length > 0) {
+          throw new Error(
+            `${ctx}: ${native} has ${unlisted.join(', ')}, not in its OPTIONS_UNFOLD_SPEC members`,
+          );
+        }
+      }
+      unfoldSpec.members.forEach((mNative, i) => {
+        const prop = checker.getPropertyOfType(objType, mNative);
+        if (!prop) throw new Error(`${ctx}: ${native} has no member ${mNative}`);
+        const decl = prop.declarations?.[0];
+        const optional = (prop.flags & ts.SymbolFlags.Optional) !== 0;
+        const mSnake = camelToSnake(mNative);
+        const type =
+          decl && ts.isPropertySignature(decl) && decl.type
+            ? canonForParamNode(decl.type, optional, checker, aliases, `${ctx}[${mSnake}]`)
+            : translateType(checker.getTypeOfSymbolAtLocation(prop, p), checker, aliases, ctx);
+        params.push({
+          name: mSnake,
+          type:
+            optional && type !== 'any' && !type.startsWith('optional<')
+              ? `optional<${type}>`
+              : type,
+          required: !optional,
+          default: optional ? null : undefined,
+          kind: i < (unfoldSpec.positional ?? 0) ? 'positional' : 'keyword',
+        });
+      });
+      didGeneralUnfold = true;
+      continue;
+    }
     // General options-object unfold (allowlisted methods): a trailing inline
     // `options`/`opts`/`config` type-literal → its members as `keyword` params.
-    if (
+    const optionMembers =
       shouldGeneralUnfold &&
       (native === 'options' || native === 'opts' || native === 'config') &&
-      p.type &&
-      ts.isTypeLiteralNode(p.type)
-    ) {
-      for (const member of p.type.members) {
+      p.type
+        ? optionsObjectMembers(p.type, checker)
+        : null;
+    if (optionMembers) {
+      for (const member of optionMembers) {
         if (!ts.isPropertySignature(member) || !member.name || !ts.isIdentifier(member.name))
           continue;
         const mNative = member.name.text;
@@ -2286,7 +2701,11 @@ function signatureFromMethod(
     // #58). Emit it as an OPTIONAL `var_keyword` so it tail-matches the reference's
     // stripped `[self]` (the diff excuses a trailing optional var_keyword) instead
     // of reading as an extra required param.
-    if (KWARGS_TAIL_ONLY.has(ctx) && param.type.startsWith('dict<string,')) {
+    // (An options interface listed here is the same bag, typed: ServiceAgent.identify.)
+    if (
+      KWARGS_TAIL_ONLY.has(ctx) &&
+      (param.type.startsWith('dict<string,') || param.type.startsWith('class:'))
+    ) {
       param.kind = 'var_keyword';
       param.required = false;
       param.default = {};
@@ -2301,6 +2720,14 @@ function signatureFromMethod(
   // allowed port-side extra (the diff ignores extra trailing optional params).
   if (didGeneralUnfold) {
     params.push({ name: 'kwargs', kind: 'var_keyword', type: 'any', required: false, default: {} });
+  }
+  // A list parameter that is the reference's `*name` (OPTIONS_UNFOLD_SPEC.varargs)
+  for (const prm of params) {
+    if (unfoldSpec?.varargs?.includes(prm.name) && prm.type.startsWith('list<')) {
+      prm.kind = 'var_positional';
+      prm.type = prm.type.slice('list<'.length, -1);
+      prm.required = false;
+    }
   }
 
   let returns: string;

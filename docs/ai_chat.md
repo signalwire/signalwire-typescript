@@ -322,9 +322,21 @@ The gateway returns these statuses itself; everything else comes from the servic
 | 403 | `origin not allowed`, `invalid handle`, `expired handle` | The origin isn't allowed, or the handle doesn't verify |
 | 413 | `request too large`, `message too large`, `user_meta_data too large` | The body, the message or `user_meta_data` is over its size limit |
 | 429 | `too many new conversations`, `conversation turn limit reached` | A cap was hit |
-| 502 | `chat service error` | The service call failed before any of the reply was sent |
+| 502 | `chat service error`, `chat service unavailable` | The service refused, or couldn't be reached, before any of the reply was sent |
 
-A `start`, `log` or `end` whose service call returns a JSON-RPC error also gets `502`, because the gateway reads those results itself.
+**When the service refuses:** `start`, `log` and `end` answer with the gateway's own JSON when the chat service refuses them, so the page can act on the status:
+
+| Status | Body | When |
+|---|---|---|
+| 404 | `{ "error": "conversation not found" }` | The handle's conversation expired or was removed: drop the stored handle and start a new conversation |
+| 429 | `{ "error": "rate limited" }` | The project or conversation hit a rate limit |
+| 409 | `{ "error": "chat in progress" }` | Another message is still being answered |
+| 502 | `{ "error": "chat service error" }` | Any other refusal |
+| 502 | `{ "error": "chat service unavailable" }` | The gateway can't reach the service, or it sent nothing for the client's read idle timeout before answering, for `chat` too |
+
+`end` on a conversation that's already gone answers `{ "status": "ended" }`. A `chat` turn's own failure stays in the relayed body under `200`. Once the service has started a `chat`'s response, the gateway has answered `200`, so a service that stalls after that breaks the stream off instead.
+
+The gateway logs each of these with the conversation id (never the handle) and how long the service took, and warns when the service hasn't started answering after 5 seconds (`SLOW_UPSTREAM_SECONDS`). The service starts its response within a second or two, so a page that times out before its answer started, with no such line in the log, most likely never reached the gateway.
 
 ### Size limits
 

@@ -8,7 +8,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Hono } from 'hono';
 import { getPathNoStrict } from 'hono/utils/url';
-import type { Context } from 'hono';
+import type { Context, HonoRequest, MiddlewareHandler } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { HostAppRouter } from './web.js';
 import { basicAuth } from 'hono/basic-auth';
@@ -20,14 +20,26 @@ import { PromptObjectModel } from './POM/PromptObjectModel.js';
 import { SessionManager } from './SessionManager.js';
 import { SwmlBuilder } from './SwmlBuilder.js';
 import { SWMLService } from './SWMLService.js';
+import type { ToolMiddleware } from './ToolMiddleware.js';
+import { SpeechLog, SPEECH_DETECT, type SpeechFinal } from './AiEvents.js';
+
+/**
+ * A handler for the AI events the platform posts during calls, as
+ * {@link AgentBase.onAiEvent} registers it.
+ */
+export type AiEventHandler = (
+  eventType: string,
+  params: Record<string, unknown>,
+  event: Record<string, unknown>,
+) => unknown;
 import { ConfigLoader } from './ConfigLoader.js';
+import { SwaigFunction, type SwaigHandler, type SwaigErrorHandler } from './SwaigFunction.js';
 import {
-  SwaigFunction,
-  normalizeParameters,
-  type SwaigHandler,
-  type SwaigErrorHandler,
-} from './SwaigFunction.js';
-import { _checkGatedFunction, type FillerPhrases, type SemanticGate } from './SemanticGate.js';
+  _checkGatedFunction,
+  GATE_DIALOGUES,
+  type FillerPhrases,
+  type SemanticGate,
+} from './SemanticGate.js';
 import { inferSchema, createTypedHandlerWrapper, type TypedToolHandler } from './TypeInference.js';
 import { FunctionResult, type SwaigResultDict } from './FunctionResult.js';
 import {
@@ -64,6 +76,12 @@ import type {
   DynamicConfigCallback,
 } from './types.js';
 import type { SwmlRequestData } from './PlatformContracts.js';
+import {
+  _voiceChain,
+  _voicesByLanguage,
+  type VoiceChain,
+  type VoicesByLanguage,
+} from './Voices.js';
 import type { SwaigRequest, PostPrompt, PostPromptData } from './SwaigContracts.js';
 
 /**
@@ -101,6 +119,13 @@ function headersOf(c: Context): Record<string, string> {
     headers[k] = v;
   });
   return headers;
+}
+
+/** A request body's `conversation_id`, if it names one. */
+function conversationIdOf(body: unknown): string | undefined {
+  if (body === null || typeof body !== 'object') return undefined;
+  const value = (body as Record<string, unknown>)['conversation_id'];
+  return typeof value === 'string' && value ? value : undefined;
 }
 
 /** The Hono context of the served request being handled, for onSwmlRequest. */
@@ -263,7 +288,7 @@ function relativePath(path: string, routePath: string): string {
  * - `POST /post_prompt` receives the end-of-call summary and invokes {@link onSummary}
  *
  * Most user agents either (a) subclass `AgentBase` and override `defineTools()` / `onSummary()`
- * or (b) use one of the {@link ./prefabs/index.js | prefab agents} (e.g. `ReceptionistAgent`).
+ * or (b) use one of the prefab agents (e.g. {@link ReceptionistAgent}).
  *
  * @example Subclass with a custom tool
  * ```ts
@@ -341,6 +366,11 @@ export class AgentBase extends SWMLService {
   private hints: string[] = [];
   private languages: LanguageConfig[] = [];
   private multilingual: Record<string, unknown> = {};
+  /** The SWML variable default_voice, set before the ai verb; null when unset. */
+  private defaultVoice: string | string[] | Record<string, string | string[]> | null = null;
+  // The ai verb's own voice and fallback voice (ai.voice, ai.fallback_voice); null when unset
+  private agentVoice: string | string[] | null = null;
+  private fallbackVoice: string | string[] | null = null;
   private pronounce: PronunciationRule[] = [];
   private params: Record<string, unknown> = {};
   private globalData: Record<string, unknown> = {};
@@ -350,16 +380,20 @@ export class AgentBase extends SWMLService {
   private internalFillers: Record<string, Record<string, string[]>> = {};
 
   // Call flow verbs
-  private preAnswerVerbs: [string, Record<string, unknown>][] = [];
+  private preAnswerVerbs: [string, unknown][] = [];
   private answerConfig: Record<string, unknown> = {};
-  private postAnswerVerbs: [string, Record<string, unknown>][] = [];
-  private postAiVerbs: [string, Record<string, unknown>][] = [];
+  private postAnswerVerbs: [string, unknown][] = [];
+  private postAiVerbs: [string, unknown][] = [];
 
   // Dynamic config
   /** Per-request configuration callbacks, run in order on each request's copy. */
   private perCallConfigs: DynamicConfigCallback[] = [];
   /** Set once serve() runs an HTTP server; getFullUrl then ignores serverless environments. */
   private _serving = false;
+  /** Handlers registered with {@link onAiEvent}. */
+  private _aiEventHandlers: AiEventHandler[] = [];
+  /** The recognizer's finals per call, once {@link recordSpeechFinals} is on. */
+  private _speechLog: SpeechLog | null = null;
   /** Handlers registered with {@link onCallStart}. */
   private callStartHandlers: ((
     rawData: SwaigRequest,
@@ -387,6 +421,8 @@ export class AgentBase extends SWMLService {
 
   // Contexts
   private contextsBuilder: ContextBuilder | null = null;
+  /** Tools the contexts reported as offered by no step; shared with per-request copies. */
+  private _unofferedToolsWarned = new Set<string>();
   /** Contexts given as a plain object, rendered as they are. */
   private _rawContexts: Record<string, unknown> | null = null;
 
@@ -945,7 +981,7 @@ export class AgentBase extends SWMLService {
     }
     // Attach agent reference so ContextBuilder.validate() can check
     // user tool names against reserved native tool names.
-    this.contextsBuilder.attachAgent(this);
+    this.contextsBuilder.attachAgent(this)._shareUnofferedWarnings(this._unofferedToolsWarned);
     return this.contextsBuilder;
   }
 
@@ -1038,9 +1074,34 @@ export class AgentBase extends SWMLService {
       name: config.name,
       code: config.code,
     };
-    if (config.voice) lang['voice'] = config.voice;
-    if (config.engine) lang['engine'] = config.engine;
-    if (config.model) lang['model'] = config.model;
+    // A list of voices, explicit engine/model, or a combined "engine.voice:model"
+    const voice = config.voice === undefined ? undefined : _voiceChain(config.voice);
+    if (Array.isArray(voice)) {
+      if (config.engine || config.model) {
+        throw new Error(
+          'a list of voices names each as engine.voice:model; engine and model are for one voice',
+        );
+      }
+      lang['voice'] = voice;
+    } else if (config.engine || config.model) {
+      if (voice) lang['voice'] = voice;
+      if (config.engine) lang['engine'] = config.engine;
+      if (config.model) lang['model'] = config.model;
+    } else if (typeof voice === 'string' && voice.includes('.') && voice.includes(':')) {
+      const colon = voice.indexOf(':');
+      const engineVoice = voice.slice(0, colon);
+      const dot = engineVoice.indexOf('.');
+      if (dot >= 0) {
+        lang['voice'] = engineVoice.slice(dot + 1);
+        lang['engine'] = engineVoice.slice(0, dot);
+        lang['model'] = voice.slice(colon + 1);
+      } else {
+        // As the reference: a string it can't split is sent as it is
+        lang['voice'] = voice;
+      }
+    } else if (voice) {
+      lang['voice'] = voice;
+    }
     // Fillers as the reference emits them: speech_fillers and function_fillers
     // when both are given, and one given alone as the older `fillers` list.
     // The object forms this SDK once took are flattened into lists.
@@ -1086,6 +1147,57 @@ export class AgentBase extends SWMLService {
   }
 
   /**
+   * Set the agent's voice, for a language that has none of its own: the ai
+   * verb's `voice`.
+   *
+   * @param voice - One voice as `"engine.voice:model"`, or a list of up to 8,
+   *   the first speaking and the rest its fallbacks, tried in order when it
+   *   fails. Null clears it.
+   * @returns This agent instance for chaining.
+   * @throws {Error} For an empty voice, an empty list, or more than 8.
+   */
+  setAgentVoice(voice: VoiceChain | null): this {
+    this.agentVoice = voice === null ? null : _voiceChain(voice);
+    return this;
+  }
+
+  /**
+   * Set the voices tried when every voice of a language, or the agent's, has
+   * failed, before the platform's own last resort: the ai verb's
+   * `fallback_voice`.
+   *
+   * @param voice - One voice as `"engine.voice:model"`, or a list of up to 8,
+   *   tried in order. Null clears it.
+   * @returns This agent instance for chaining.
+   * @throws {Error} For an empty voice, an empty list, or more than 8.
+   */
+  setFallbackVoice(voice: VoiceChain | null): this {
+    this.fallbackVoice = voice === null ? null : _voiceChain(voice, 'fallback_voice');
+    return this;
+  }
+
+  /**
+   * Set the voice for every voice the agent leaves out: its own, a language's
+   * with no voice, a multilingual language's with no voice. The SWML variable
+   * `default_voice` is set just before the ai verb; a voice the agent sets
+   * itself wins.
+   *
+   * @param voice - One voice (`"engine.voice:model"`), a list of up to 8 (the
+   *   first speaks, the rest are its fallbacks), or an object of language codes
+   *   to either, with a `default` entry for the rest:
+   *   `{ es: 'elevenlabs.lucia', default: 'rime.spore' }`. A language matches by
+   *   its exact code, then its base language (`es` for `es-MX`), then `default`.
+   *   With no multilingual languages of its own, the object's languages become
+   *   them. Null clears it.
+   * @returns This agent instance for chaining.
+   * @throws {Error} For an empty voice, more than 8, or a language that isn't a code.
+   */
+  setDefaultVoice(voice: VoicesByLanguage | null): this {
+    this.defaultVoice = voice === null ? null : _voicesByLanguage(voice);
+    return this;
+  }
+
+  /**
    * Configure ASR-driven multilingual mode (Mode B).
    *
    * Emits a top-level `multilingual` object on the AI verb. The recognizer runs
@@ -1095,7 +1207,9 @@ export class AgentBase extends SWMLService {
    * ignores `languages`.
    *
    * @param config - The multilingual config object (languages, allowed,
-   *   start_language, min_switch_words, fillers, etc.).
+   *   start_language, min_switch_words, fillers, etc.). It's sent as given:
+   *   unlike the other voice methods, the SDK doesn't check its voices, so a
+   *   list of more than 8 reaches the platform.
    * @returns This agent instance for chaining.
    */
   setMultilingual(config: Record<string, unknown>): this {
@@ -1211,14 +1325,37 @@ export class AgentBase extends SWMLService {
    *   `semantic_gate_timeout_ms`.
    * @param opts.history - How many recent dialogue entries the decision model
    *   sees, 0 to 100. Default 20. Sent as `semantic_gate_history`.
+   * @param opts.dialogue - Which dialogue the decision model judges:
+   *   `'window'`, the newest `history` entries, or `'proposal'`, those since
+   *   `global_data.semantic_state` last changed (see
+   *   {@link FunctionResult.setSemanticState}), from the agent's first turn
+   *   after it: the read-back and the caller's reply. With no
+   *   `semantic_state` set, the window. A gate's own `dialogue` and `history`
+   *   take the place of these for its function. Default `'window'`. Sent as
+   *   `semantic_gate_dialogue`; it needs a platform release that has it.
    * @returns This agent instance for chaining.
    * @throws {Error} When a value has the wrong type or is out of range.
    */
-  setSemanticGates(opts: { enabled?: boolean; timeoutMs?: number; history?: number } = {}): this {
+  setSemanticGates(
+    opts: {
+      enabled?: boolean;
+      timeoutMs?: number;
+      history?: number;
+      dialogue?: 'window' | 'proposal';
+    } = {},
+  ): this {
     // Check every value before setting any, so a refused call changes nothing
-    const { enabled, timeoutMs, history } = opts;
+    const { enabled, timeoutMs, history, dialogue } = opts;
     if (enabled !== undefined && typeof enabled !== 'boolean') {
       throw new Error(`enabled must be a boolean, got ${JSON.stringify(enabled)}`);
+    }
+    if (
+      dialogue !== undefined &&
+      (typeof dialogue !== 'string' || !(GATE_DIALOGUES as readonly string[]).includes(dialogue))
+    ) {
+      throw new Error(
+        `dialogue must be one of ${JSON.stringify(GATE_DIALOGUES)}, got ${JSON.stringify(dialogue)}`,
+      );
     }
     const ranges: Array<[string, string, unknown, number, number]> = [
       ['semantic_gate_timeout_ms', 'timeout_ms', timeoutMs, 500, 10000],
@@ -1233,9 +1370,30 @@ export class AgentBase extends SWMLService {
       }
     }
     if (enabled !== undefined) this.params['semantic_gates_enabled'] = enabled;
+    if (dialogue !== undefined) this.params['semantic_gate_dialogue'] = dialogue;
     for (const [param, , value] of ranges) {
       if (value !== undefined) this.params[param] = value;
     }
+    return this;
+  }
+
+  /**
+   * Set what the model is told when it calls a tool it can't use now.
+   *
+   * Without it, the platform says nothing ran, which steps offer the tool, and
+   * which tools are available now. `text` takes its place, with `${function}`
+   * for the tool's name, `${tools}` for the tools the request offered,
+   * comma-separated, and `${steps}` for the current context's steps whose
+   * functions include it (empty for a name the agent doesn't have). Sent as
+   * the `unavailable_function_response` param; it needs a platform release
+   * that has it.
+   * @param text - The text.
+   * @returns This agent instance for chaining.
+   * @throws {Error} When `text` isn't a non-empty string.
+   */
+  setUnavailableFunctionResponse(text: string): this {
+    if (typeof text !== 'string' || !text) throw new Error('text must be a non-empty string');
+    this.params['unavailable_function_response'] = text;
     return this;
   }
 
@@ -1691,7 +1849,7 @@ export class AgentBase extends SWMLService {
           name,
           description: fn.description || name,
         };
-        tool['inputSchema'] = normalizeParameters(fn.parameters, fn.required);
+        tool['inputSchema'] = fn._parameterSchema(this._nullableOptionalDefault());
         tools.push(tool);
       }
     }
@@ -1757,7 +1915,7 @@ export class AgentBase extends SWMLService {
           function: toolName,
           argument: { parsed: [args] },
         } as unknown as SwaigRequest;
-        const resultDict = await fn._executeAs(this, args, rawData, this._onError);
+        const resultDict = await this._executeFunction(fn, args, rawData);
         // MCP content is text: a structured { tool_result, tool_prompt }
         // response goes as its JSON.
         const response = resultDict['response'] ?? '';
@@ -1829,6 +1987,14 @@ export class AgentBase extends SWMLService {
     gates?: ReadonlyArray<SemanticGate | Record<string, unknown>>;
     /** Phrases said while the gates are checked (see `SwaigFunctionOptions.gateFillers`). */
     gateFillers?: FillerPhrases;
+    /** Whether the model must vouch for the arguments (see `SwaigFunctionOptions.vouched`). */
+    vouched?: boolean;
+    /** Whether optional arguments take null (see `SwaigFunctionOptions.nullableOptional`). */
+    nullableOptional?: boolean;
+    /** Whether the handler reads the conversation (see `SwaigFunctionOptions.needsConversation`). */
+    needsConversation?: boolean;
+    /** Middleware around this tool's calls (see `SwaigFunctionOptions.middleware`). */
+    middleware?: readonly ToolMiddleware[];
   }): this {
     let params = opts.parameters;
     let required = opts.required ?? [];
@@ -1866,6 +2032,10 @@ export class AgentBase extends SWMLService {
       isTypedHandler: true,
       gates: opts.gates,
       gateFillers: opts.gateFillers,
+      vouched: opts.vouched,
+      nullableOptional: opts.nullableOptional,
+      needsConversation: opts.needsConversation,
+      middleware: opts.middleware,
     });
     this.toolRegistry.set(opts.name, fn);
     return this;
@@ -1930,11 +2100,19 @@ export class AgentBase extends SWMLService {
   /**
    * Add a SWML verb to execute before the answer phase (phase 1).
    * @param verbName - Name of the SWML verb (e.g. "play", "record").
-   * @param config - Verb configuration object.
+   * @param config - The verb's body: an object, or the string, number or array
+   *   some verbs take, such as sleep's duration.
    * @returns This agent instance for chaining.
+   * @throws {SchemaValidationError} If the body doesn't fit the verb's schema,
+   *   checked when the verb is added rather than when the SWML is rendered.
+   * @throws {TypeError} For a body that isn't a JSON value.
    */
-  addPreAnswerVerb(verbName: string, config: Record<string, unknown> | number): this {
-    this.preAnswerVerbs.push([verbName, config as Record<string, unknown>]);
+  addPreAnswerVerb(
+    verbName: string,
+    config: Record<string, unknown> | unknown[] | string | number | boolean,
+  ): this {
+    this.swmlBuilder._checkVerb(verbName, config);
+    this.preAnswerVerbs.push([verbName, config]);
     return this;
   }
 
@@ -1942,8 +2120,10 @@ export class AgentBase extends SWMLService {
    * Configure the answer verb (phase 2) with optional settings.
    * @param config - Optional answer verb configuration.
    * @returns This agent instance for chaining.
+   * @throws {SchemaValidationError} If the config doesn't fit the answer verb.
    */
   addAnswerVerb(config?: Record<string, unknown>): this {
+    this.swmlBuilder._checkVerb('answer', config ?? {});
     this.answerConfig = config ?? {};
     return this;
   }
@@ -1951,21 +2131,37 @@ export class AgentBase extends SWMLService {
   /**
    * Add a SWML verb to execute after the answer phase but before the AI verb (phase 3).
    * @param verbName - Name of the SWML verb.
-   * @param config - Verb configuration object.
+   * @param config - The verb's body: an object, or the string, number or array
+   *   some verbs take, such as sleep's duration.
    * @returns This agent instance for chaining.
+   * @throws {SchemaValidationError} If the body doesn't fit the verb's schema,
+   *   checked when the verb is added rather than when the SWML is rendered.
+   * @throws {TypeError} For a body that isn't a JSON value.
    */
-  addPostAnswerVerb(verbName: string, config: Record<string, unknown> | number): this {
-    this.postAnswerVerbs.push([verbName, config as Record<string, unknown>]);
+  addPostAnswerVerb(
+    verbName: string,
+    config: Record<string, unknown> | unknown[] | string | number | boolean,
+  ): this {
+    this.swmlBuilder._checkVerb(verbName, config);
+    this.postAnswerVerbs.push([verbName, config]);
     return this;
   }
 
   /**
    * Add a SWML verb to execute after the AI verb (phase 5).
    * @param verbName - Name of the SWML verb.
-   * @param config - Verb configuration object.
+   * @param config - The verb's body: an object, or the string, number or array
+   *   some verbs take, such as sleep's duration.
    * @returns This agent instance for chaining.
+   * @throws {SchemaValidationError} If the body doesn't fit the verb's schema,
+   *   checked when the verb is added rather than when the SWML is rendered.
+   * @throws {TypeError} For a body that isn't a JSON value.
    */
-  addPostAiVerb(verbName: string, config: Record<string, unknown>): this {
+  addPostAiVerb(
+    verbName: string,
+    config: Record<string, unknown> | unknown[] | string | number | boolean,
+  ): this {
+    this.swmlBuilder._checkVerb(verbName, config);
     this.postAiVerbs.push([verbName, config]);
     return this;
   }
@@ -2023,7 +2219,17 @@ export class AgentBase extends SWMLService {
     // (skill_base.py:59-79), swaig_fields are define_tool arguments with the
     // tool's own fields winning: `secure` sets whether the tool needs a token,
     // and the other keys go into the SWAIG definition.
-    const { secure: skillSecure, ...skillExtraFields } = skill.swaigFields;
+    // The SDK's own execution options aren't wire fields: they become tool
+    // options, so the SDK enforces them (a vouched tool's refusal, say).
+    const {
+      secure: skillSecure,
+      vouched: skillVouched,
+      nullable_optional: skillNullable,
+      needs_conversation: skillNeedsConversation,
+      middleware: skillMiddleware,
+      ...skillExtraFields
+    } = skill.swaigFields;
+    const skillBool = (value: unknown) => (typeof value === 'boolean' ? value : undefined);
     for (const toolDef of skill.getTools()) {
       // Skill-level swaigFields are the base and the tool's own fields win —
       // Python skill_base.py:70-73 (swaig_fields base, explicit kwargs win) and
@@ -2049,11 +2255,23 @@ export class AgentBase extends SWMLService {
       }
       if (toolDef.gates !== undefined) extraFields['gates'] = toolDef.gates;
       if (toolDef.gate_fillers !== undefined) extraFields['gate_fillers'] = toolDef.gate_fillers;
+      // The options as SwaigFunctionOptions spells them, for a tool given that way
+      const camel = toolDef as { nullableOptional?: boolean; needsConversation?: boolean };
       this.defineTool({
         ...toolDef,
         ...(toolDef.secure === undefined && typeof skillSecure === 'boolean'
           ? { secure: skillSecure }
           : {}),
+        vouched: toolDef.vouched ?? skillBool(skillVouched),
+        nullableOptional:
+          toolDef.nullable_optional ?? camel.nullableOptional ?? skillBool(skillNullable),
+        needsConversation:
+          toolDef.needs_conversation ??
+          camel.needsConversation ??
+          skillBool(skillNeedsConversation),
+        middleware:
+          toolDef.middleware ??
+          (Array.isArray(skillMiddleware) ? (skillMiddleware as ToolMiddleware[]) : undefined),
         extraFields,
       });
     }
@@ -2179,6 +2397,14 @@ export class AgentBase extends SWMLService {
   /**
    * Set a callback that configures a per-request copy of this agent.
    *
+   * It replaces every callback registered so far, including those from
+   * {@link addPerCallConfig}, so the order of the two calls matters:
+   * `addPerCallConfig(a)` then `setDynamicConfigCallback(b)` runs only `b`,
+   * while `setDynamicConfigCallback(a)` then `addPerCallConfig(b)` runs both. A
+   * base class that registers with `addPerCallConfig`, the composable form, is
+   * wiped by a subclass that calls this afterwards; a class that can't know
+   * what its bases registered should use `addPerCallConfig`.
+   *
    * On each request that renders SWML, runs a SWAIG function or delivers a
    * summary, the SDK makes a copy of this agent, calls the callback with the
    * request's query parameters, body and headers (credential-bearing headers
@@ -2256,6 +2482,80 @@ export class AgentBase extends SWMLService {
     // Rebind rather than push: a per-request copy shares this array.
     this.perCallConfigs = [...this.perCallConfigs, cb];
     return this;
+  }
+
+  /**
+   * Register a handler for the AI events the platform posts during calls.
+   *
+   * The agent sets the call's `event_webhook_url` to its own `/ai_events`
+   * endpoint, unless you set `event_webhook_url` yourself, and calls each
+   * handler with every event posted there. An event is `ai.speech_detect` for
+   * each final of the caller's speech, with its `text` and the recognizer's
+   * `words` and confidences, or one of the platform's other AI events.
+   * Register handlers on the agent, not in a per-call configuration callback:
+   * the endpoint runs on the agent. The handler may be async; its return value
+   * is ignored, and an error is logged.
+   * @param handler - Called with `(eventType, params, event)`: the event, such
+   *   as `'ai.speech_detect'`; its fields, with the `call_id`; and the whole
+   *   event as posted, with its `timestamp`.
+   * @returns The handler.
+   *
+   * @example
+   * ```ts
+   * agent.onAiEvent((eventType, params) => {
+   *   if (eventType === 'ai.speech_detect') console.log(params['call_id'], params['text']);
+   * });
+   * ```
+   */
+  onAiEvent(handler: AiEventHandler): AiEventHandler {
+    // Rebind rather than push: a per-request copy shares this array
+    this._aiEventHandlers = [...this._aiEventHandlers, handler];
+    this.warnIfEventWebhookTaken();
+    return handler;
+  }
+
+  /**
+   * Keep each call's recognizer finals, with their word confidences, for tool
+   * handlers to read with {@link speechFinals}.
+   *
+   * A final is what the recognizer heard for one turn of the caller's, from
+   * the platform's `ai.speech_detect` event: `{ text, words, timestamp }`, with
+   * `words` as `[{ word, confidence }]` as heard, before hearing hints and
+   * number formatting change the text. A handler can ask the caller again
+   * about a word the recognizer wasn't sure of, such as a letter of a spelled
+   * name. Like {@link onAiEvent}, it sets the call's `event_webhook_url` to the
+   * agent's `/ai_events`, unless you set it yourself. A call with
+   * `redact_prompt` sends no finals unless debug is on. The finals live in the
+   * process: replicas each keep their own.
+   * @param maxCalls - The most calls to keep finals for; the oldest call's go first.
+   * @param maxFinals - The most finals to keep for one call.
+   * @returns This agent instance for chaining.
+   */
+  recordSpeechFinals(maxCalls = 500, maxFinals = 200): this {
+    this._speechLog ??= new SpeechLog(maxCalls, maxFinals);
+    this.warnIfEventWebhookTaken();
+    return this;
+  }
+
+  /**
+   * The recognizer's finals for a call, oldest first, once
+   * {@link recordSpeechFinals} is on: `{ text, words, timestamp }`.
+   * @param callId - The call, as a tool request's `rawData.call_id`.
+   * @param since - Only the finals from this time on, in seconds since the
+   *   epoch (the event's `timestamp`).
+   * @returns The finals, empty for a call with none or with recording off.
+   */
+  speechFinals(callId: string, since?: number): SpeechFinal[] {
+    return this._speechLog ? this._speechLog.finals(callId, since) : [];
+  }
+
+  private warnIfEventWebhookTaken(): void {
+    if (this.params['event_webhook_url'] !== undefined) {
+      this.log.warn('event_webhook_url_already_set', {
+        message:
+          "event_webhook_url is set to another URL, so AI events go there and this agent's onAiEvent handlers and speech finals get none",
+      });
+    }
   }
 
   /**
@@ -2852,7 +3152,9 @@ export class AgentBase extends SWMLService {
 
     // Per-request dynamic config: render from the configured copy, so the Hono
     // and primitive paths produce identical SWML.
-    const agentToUse = await this.perCallAgent(queryParamsOf(url), parsedBody, headers);
+    const agentToUse = await this.perCallAgent(queryParamsOf(url), parsedBody, headers, (copy) =>
+      this._seedPerCallCopy(copy, parsedBody, context),
+    );
     const swml = agentToUse.renderSwml(callId, modifications || undefined);
     return [200, {}, swml];
   }
@@ -2870,11 +3172,13 @@ export class AgentBase extends SWMLService {
     queryParams: Record<string, string>,
     body: Record<string, unknown>,
     headers: Record<string, string>,
+    seed?: (copy: AgentBase) => void | Promise<void>,
   ): Promise<AgentBase> {
     if (this.perCallConfigs.length === 0) return this;
     const copy = this.createEphemeralCopy();
     const safeHeaders = filterSensitiveHeaders(headers);
     try {
+      if (seed) await seed(copy);
       for (const cb of this.perCallConfigs) {
         await cb(queryParams, body, safeHeaders, copy);
       }
@@ -2884,6 +3188,30 @@ export class AgentBase extends SWMLService {
       );
     }
     return copy;
+  }
+
+  /**
+   * Seed the per-request copy a SWML request renders on, before its
+   * configuration callbacks run, so they see what the call starts with. A
+   * subclass that starts each call with state of its own (`ServiceAgent`'s
+   * record) overrides it. Default: nothing.
+   * @internal
+   */
+  protected _seedPerCallCopy(
+    _copy: AgentBase,
+    _requestData: Record<string, unknown>,
+    _context?: Context,
+  ): void | Promise<void> {
+    // Default no-op
+  }
+
+  /**
+   * Whether requests run on a per-request copy (a dynamic config callback or
+   * `addPerCallConfig`).
+   * @internal
+   */
+  protected _hasPerCallConfig(): boolean {
+    return this.perCallConfigs.length > 0;
   }
 
   /** Validate basic-auth from a plain headers dict (the primitive analog of
@@ -2952,9 +3280,23 @@ export class AgentBase extends SWMLService {
   }
 
   /**
+   * Run a tool on this agent as the `/swaig` route does once the request is
+   * checked: its middleware, handler and outcome rules, with the agent's
+   * error hook. The MCP bridge and the call simulator run tools through it too.
+   * @internal
+   */
+  _executeFunction(
+    fn: SwaigFunction,
+    args: Record<string, unknown>,
+    rawData: Record<string, unknown>,
+  ): Promise<SwaigResultDict> {
+    return fn._executeAs(this, args, rawData, this._onError);
+  }
+
+  /**
    * Extract the tool-call arguments from a SWAIG request body.
    *
-   * The real platform (mod_openai) POSTs a tool call with the args nested under
+   * The real platform POSTs a tool call with the args nested under
    * the platform envelope `{"argument": {"parsed": [{...args...}], "raw": "..."}}`
    * — NOT flat. Reading `body.argument` directly hands the handler the WHOLE
    * envelope (`{parsed, raw}`) instead of the args, so a real platform call
@@ -2976,6 +3318,11 @@ export class AgentBase extends SWMLService {
    * missing `call_id`, is refused like a wrong token. A non-secure function
    * runs without a token.
    *
+   * The token may name the request's `call_id` or its `conversation_id`. A
+   * chat session fetches its SWML, and so gets its tokens, under the
+   * conversation's id, then sends every request under the chat service's own
+   * call id, with the conversation's id beside it.
+   *
    * @returns The SWAIG response to send instead of running the function, or
    *   `null` when the function may run.
    */
@@ -2984,13 +3331,14 @@ export class AgentBase extends SWMLService {
     token: string | null,
     callId: string,
     reqLog: Logger,
+    conversationId?: string,
   ): SwaigResultDict | null {
     if (!fn.secure) return null;
     if (!token) {
       reqLog.warn('token_missing');
     } else if (!callId) {
       reqLog.warn('token_rejected_no_call_id');
-    } else if (this.sessionManager.validateToken(callId, fn.name, token)) {
+    } else if (this.tokenNamesCall(fn.name, token, callId, conversationId)) {
       reqLog.debug('token_valid');
       return null;
     } else {
@@ -3002,7 +3350,28 @@ export class AgentBase extends SWMLService {
     ).toDict();
   }
 
-  private extractSwaigArgs(body: Record<string, unknown>, reqLog: Logger): Record<string, unknown> {
+  /**
+   * Whether `token` was minted for `functionName` and the request's call:
+   * its `call_id`, or its `conversation_id` when it names a different one.
+   * The request must name a call: a `call_id` that isn't a non-empty string
+   * is refused, so the conversation can't stand in for a malformed one.
+   */
+  private tokenNamesCall(
+    functionName: string,
+    token: string,
+    callId: unknown,
+    conversationId?: string,
+  ): boolean {
+    if (typeof callId !== 'string' || !callId) return false;
+    const ids = conversationId && conversationId !== callId ? [callId, conversationId] : [callId];
+    return this.sessionManager._validateTokenFor(ids, functionName, token);
+  }
+
+  /** @internal The call simulator replays recorded requests through it. */
+  _extractSwaigArgs(
+    body: Record<string, unknown>,
+    reqLog: Logger = this.log,
+  ): Record<string, unknown> {
     const isPlainObject = (v: unknown): v is Record<string, unknown> =>
       v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -3078,7 +3447,7 @@ export class AgentBase extends SWMLService {
         const entry: Record<string, unknown> = {
           function: name,
           description: fn.description,
-          parameters: normalizeParameters(fn.parameters, fn.required),
+          parameters: fn._parameterSchema(this._nullableOptionalDefault()),
         };
         if (fn.fillers && Object.keys(fn.fillers).length) entry['fillers'] = fn.fillers;
         if (fn.waitFile) entry['wait_file'] = fn.waitFile;
@@ -3102,6 +3471,14 @@ export class AgentBase extends SWMLService {
         _checkGatedFunction(entry, defaultWebhookUrl);
         functions.push(entry);
       }
+    }
+
+    // The agent's tools share one meta_data_token, so a tool's
+    // toggle_functions reaches the others and they share meta_data. The
+    // platform scopes both by the token, and without one derives it from each
+    // tool's URL, which differs per tool. A tool's own token wins.
+    for (const entry of functions) {
+      if (!Object.hasOwn(entry, 'meta_data_token')) entry['meta_data_token'] = this._metaDataToken;
     }
 
     if (functions.length) {
@@ -3196,8 +3573,27 @@ export class AgentBase extends SWMLService {
     // ASR-driven multilingual mode: a top-level `multilingual` object on the AI verb.
     if (Object.keys(this.multilingual).length) aiConfig['multilingual'] = this.multilingual;
     if (this.pronounce.length) aiConfig['pronounce'] = this.pronounce;
-    if (Object.keys(this.params).length) aiConfig['params'] = this.params;
+    const params = { ...this.params };
+    // A tool that reads the conversation needs it in its requests
+    if (
+      !('swaig_post_conversation' in params) &&
+      [...this.toolRegistry.values()].some((f) => f instanceof SwaigFunction && f.needsConversation)
+    ) {
+      params['swaig_post_conversation'] = true;
+    }
+    // AI events go to this agent's /ai_events when it handles them, unless
+    // event_webhook_url was set to something else
+    if (
+      (this._aiEventHandlers.length > 0 || this._speechLog) &&
+      params['event_webhook_url'] === undefined
+    ) {
+      params['event_webhook_url'] = this.buildWebhookUrl('ai_events', { ...this.swaigQueryParams });
+    }
+    if (Object.keys(params).length) aiConfig['params'] = params;
     if (Object.keys(this.globalData).length) aiConfig['global_data'] = this.globalData;
+    // The ai verb's own voice and fallback voice, after the rest, where Python puts them
+    if (this.agentVoice !== null) aiConfig['voice'] = this.agentVoice;
+    if (this.fallbackVoice !== null) aiConfig['fallback_voice'] = this.fallbackVoice;
 
     // Debug events
     if (this.debugEventsEnabled) {
@@ -3226,6 +3622,14 @@ export class AgentBase extends SWMLService {
     // engine/model/fillers, debug_webhook_url). It is built from typed builder
     // inputs, not raw user config, so skip the closed-schema check here; the
     // strict-render contract governs direct addVerb input, not trusted assembly.
+    // The default voice, a SWML variable the ai verb reads, set just before it
+    if (this.defaultVoice !== null) {
+      this.swmlBuilder.addVerb(
+        'set',
+        { default_voice: this.defaultVoice },
+        { skipValidation: true },
+      );
+    }
     this.swmlBuilder.addVerb('ai', aiConfig, { skipValidation: true });
 
     // ── PHASE 5: Post-AI verbs ──
@@ -3234,6 +3638,20 @@ export class AgentBase extends SWMLService {
     }
 
     return this.swmlBuilder.render();
+  }
+
+  /**
+   * The meta_data_token every tool of this agent shares, unless a tool sets
+   * its own: toggle_functions reaches the tools that share the calling tool's
+   * token, and meta_data is kept per token. Stable for the agent (its name and
+   * route, as the Python SDK hashes them), and not a secret: the platform
+   * posts it back with each tool request.
+   * @internal
+   */
+  get _metaDataToken(): string {
+    // The route as the reference stores it: without a trailing slash, so '/' is ''
+    const identity = `${this.name}\n${this.route.replace(/\/+$/, '')}`;
+    return 'sw-' + createHash('sha256').update(identity, 'utf8').digest('hex').slice(0, 32);
   }
 
   // ── Ephemeral copy for dynamic config ───────────────────────────────
@@ -3258,6 +3676,9 @@ export class AgentBase extends SWMLService {
     copy.hints = clone(this.hints);
     copy.languages = clone(this.languages);
     copy.multilingual = clone(this.multilingual);
+    copy.defaultVoice = clone(this.defaultVoice);
+    copy.agentVoice = clone(this.agentVoice);
+    copy.fallbackVoice = clone(this.fallbackVoice);
     copy.pronounce = clone(this.pronounce);
     copy.params = clone(this.params);
     copy.globalData = clone(this.globalData);
@@ -3275,6 +3696,8 @@ export class AgentBase extends SWMLService {
     copy._sipUsernames = this._sipUsernames ? new Map(this._sipUsernames) : null;
     copy._routingCallbacks = new Map(this._routingCallbacks);
     copy.contextsBuilder = clone(this.contextsBuilder);
+    // The warnings already logged stay shared, so each request doesn't repeat them
+    copy.contextsBuilder?._shareUnofferedWarnings(this._unofferedToolsWarned);
     copy._rawContexts = clone(this._rawContexts);
     // Back-reference points at the COPY, not `this` (see _promptManager above).
     copy.swmlBuilder = new SwmlBuilder({ service: copy, ...this._builderSchemaOptions });
@@ -3601,10 +4024,16 @@ export class AgentBase extends SWMLService {
 
       const url = new URL(c.req.url);
       const token = url.searchParams.get('__token') ?? url.searchParams.get('token');
-      const refusal = target.swaigTokenRefusal(fn, token, callIdStr, reqLog);
+      const refusal = target.swaigTokenRefusal(
+        fn,
+        token,
+        callIdStr,
+        reqLog,
+        conversationIdOf(body),
+      );
       if (refusal) return c.json(refusal);
 
-      const args = this.extractSwaigArgs(body, reqLog);
+      const args = this._extractSwaigArgs(body, reqLog);
       reqLog.debug('executing_function', { args: JSON.stringify(args) });
       const hookResult = await target.onFunctionCall(fnName, args, body);
 
@@ -3615,7 +4044,7 @@ export class AgentBase extends SWMLService {
       }
 
       try {
-        const result = await fn._executeAs(target, args, body, target._onError);
+        const result = await target._executeFunction(fn, args, body);
         reqLog.info('function_executed_successfully');
         reqLog.debug('function_result', { result_size: JSON.stringify(result).length });
         return c.json(result);
@@ -3674,7 +4103,10 @@ export class AgentBase extends SWMLService {
         reqLog.warn('token_missing');
         return c.json({ error: 'Invalid or missing token' }, 403);
       }
-      if (!callId || !this.sessionManager.validateToken(callId, 'post_prompt', token)) {
+      // A chat session's summary arrives under the chat service's own call id,
+      // with the conversation its SWML, and so its token, was made for beside it.
+      const conversationId = conversationIdOf(body);
+      if (!callId || !this.tokenNamesCall('post_prompt', token, callId, conversationId)) {
         reqLog.warn('invalid_token');
         return c.json({ error: 'Invalid or missing token' }, 403);
       }
@@ -3713,6 +4145,63 @@ export class AgentBase extends SWMLService {
       app.on('POST', postPromptPaths, authMw, sigMw, handlePostPrompt);
     } else {
       app.on('POST', postPromptPaths, authMw, handlePostPrompt);
+    }
+
+    // AI events (event_webhook_url): to the speech log and onAiEvent handlers.
+    // The body is read to the size limit before the signature check, which
+    // would otherwise read all of it first.
+    const readBounded: MiddlewareHandler = async (c, next) => {
+      if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) {
+        return c.json({ error: 'Content-Type must be application/json' }, 415);
+      }
+      const text = await readBodyWithin(c.req, maxRequestSize);
+      if (text === null) return c.json({ error: 'Request body too large' }, 413);
+      // The signature check and the handler read this, not the spent stream
+      (c.req as unknown as { bodyCache: Record<string, unknown> }).bodyCache['text'] =
+        Promise.resolve(text);
+      await next();
+    };
+    const handleAiEvents = async (c: Context) => {
+      const reqLog = this.log.bind({ endpoint: `${basePath}/ai_events` });
+      let event: unknown;
+      try {
+        event = await c.req.json();
+      } catch (err) {
+        reqLog.error('error_parsing_request_body', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return c.json({ status: 'error', message: 'invalid JSON' });
+      }
+      if (typeof event !== 'object' || event === null || Array.isArray(event)) {
+        return c.json({ status: 'error', message: 'an event must be an object' });
+      }
+      const e = event as Record<string, unknown>;
+      const eventType = String(e['event_type'] ?? 'unknown');
+      const given = e['params'];
+      const params =
+        typeof given === 'object' && given !== null && !Array.isArray(given)
+          ? (given as Record<string, unknown>)
+          : {};
+      reqLog.debug('ai_event', { event_type: eventType, call_id: params['call_id'] });
+      if (this._speechLog && eventType === SPEECH_DETECT) this._speechLog.add(e);
+      for (const handler of this._aiEventHandlers) {
+        // Each handler is isolated, so one failure doesn't keep the others from the event
+        try {
+          await handler(eventType, params, e);
+        } catch (err) {
+          reqLog.error('ai_event_handler_error', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+      return c.json({ status: 'ok' });
+    };
+    const aiEventsPaths = withSlash(`${basePath}/ai_events`);
+    app.on('GET', aiEventsPaths, authMw, (c: Context) => c.json({ error: 'POST required' }, 405));
+    if (sigMw) {
+      app.on('POST', aiEventsPaths, authMw, readBounded, sigMw, handleAiEvents);
+    } else {
+      app.on('POST', aiEventsPaths, authMw, readBounded, handleAiEvents);
     }
 
     // Debug events handler
@@ -4109,4 +4598,39 @@ export class AgentBase extends SWMLService {
     if (includeSource) return [...this.basicAuthCreds, this.basicAuthSource];
     return this.basicAuthCreds;
   }
+}
+
+/**
+ * A request's body as text, or null when it's over `limit` bytes. The body is
+ * read in chunks and abandoned as soon as it passes the limit. One that
+ * middleware ahead of the route already read (`c.req.text()`, `json()`,
+ * `arrayBuffer()`) is in Hono's cache, so it's read from there and measured.
+ */
+async function readBodyWithin(req: HonoRequest, limit: number): Promise<string | null> {
+  const request = req.raw;
+  if (request.bodyUsed || Object.keys(req.bodyCache).length > 0) {
+    // Already in memory: only its size is left to check
+    const text = await req.text();
+    return Buffer.byteLength(text, 'utf8') > limit ? null : text;
+  }
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      // Not awaited: when middleware has cloned the request, the body is one
+      // branch of a tee, and cancelling it waits until the other branch is
+      // read, which that middleware can do only after this route has answered.
+      reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+      return null;
+    }
+    chunks.push(value);
+  }
+  reader.releaseLock();
+  return new TextDecoder().decode(Buffer.concat(chunks));
 }

@@ -115,6 +115,17 @@ export class SessionManager {
    * @returns True if the token is valid and not expired.
    */
   validateToken(callId: string, functionName: string, token: string): boolean {
+    return this._validateTokenFor([callId], functionName, token);
+  }
+
+  /**
+   * @internal Validate a token that may name any of `callIds`, logging a
+   * call-ID mismatch only when it names none of them. AgentBase uses it for a
+   * chat session, whose token names the conversation and whose requests can
+   * arrive under the chat service's own call ID.
+   */
+  _validateTokenFor(callIds: readonly string[], functionName: string, token: string): boolean {
+    const candidates = callIds.filter((id) => typeof id === 'string' && id !== '');
     try {
       const decoded = Buffer.from(token, 'base64url').toString();
       const parts = splitTokenParts(decoded);
@@ -124,7 +135,7 @@ export class SessionManager {
       }
       const [tokenCallId, tokenFunction, tokenExpiry, tokenNonce, tokenSignature] = parts;
 
-      if (!callId) {
+      if (candidates.length === 0) {
         this.log.warn('token_rejected_no_call_id', { function: functionName });
         return false;
       }
@@ -152,8 +163,11 @@ export class SessionManager {
         this.log.warn('token_invalid', { function: functionName });
         return false;
       }
-      if (tokenCallId !== callId) {
-        this.log.warn('token_call_id_mismatch', { expected: callId, got: tokenCallId });
+      if (!candidates.includes(tokenCallId)) {
+        this.log.warn('token_call_id_mismatch', {
+          expected: candidates.length === 1 ? candidates[0] : candidates,
+          got: tokenCallId,
+        });
         return false;
       }
 
@@ -264,15 +278,19 @@ export class SessionManager {
   /**
    * Merge metadata into a session, creating the entry if it does not exist.
    *
-   * Supports two call signatures for Python SDK compatibility:
-   * - `setSessionMetadata(sessionId, metadata)` — bulk merge (TS-native)
-   * - `setSessionMetadata(sessionId, key, value)` — single key/value (Python-compatible)
-   *
    * @param sessionId - The session identifier.
-   * @param metadataOrKey - A metadata record to merge, or a string key when called with three arguments.
-   * @param value - The value to set when called with a string key.
+   * @param metadataOrKey - A metadata record to merge.
    */
   setSessionMetadata(sessionId: string, metadataOrKey: Record<string, unknown>): void;
+  /**
+   * Set one metadata key on a session, creating the entry if it does not
+   * exist. This form matches the Python SDK's `set_session_metadata`.
+   *
+   * @param sessionId - The session identifier.
+   * @param key - The metadata key to set.
+   * @param value - The value to set.
+   * @returns Always `true`.
+   */
   setSessionMetadata(sessionId: string, key: string, value: unknown): boolean;
   setSessionMetadata(
     sessionId: string,
