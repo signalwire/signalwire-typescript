@@ -265,6 +265,7 @@ The [`docs/`](docs/) directory has these guides. They're installed with the pack
 
 - [SWAIG Reference](docs/swaig-reference.md): function results, actions, post_data lifecycle
 - [Contexts and Steps](docs/contexts-guide.md): structured workflows, navigation, gather mode
+- [Conversation Patterns](docs/conversation_patterns.md): confirming a change, the caller's own words, numbers to say, testing a call flow
 - [DataMap Guide](docs/datamap-guide.md): serverless API tools without webhooks
 - [LLM Parameters](docs/llm_parameters.md): temperature, top_p, barge settings
 - [SWML Service Guide](docs/swml_service_guide.md): low-level construction of SWML documents
@@ -299,7 +300,8 @@ The [`docs/`](docs/) directory has these guides. They're installed with the pack
 |----------|---------|-------------|
 | `SIGNALWIRE_PROJECT_ID` | RELAY, REST | Project identifier |
 | `SIGNALWIRE_API_TOKEN` | RELAY, REST | API token |
-| `SIGNALWIRE_SPACE` | RELAY, REST | Space hostname (e.g. `example.signalwire.com`) |
+| `SIGNALWIRE_SPACE` | REST, AI Chat | Space hostname (e.g. `example.signalwire.com`). AI Chat also accepts the bare space name. |
+| `SIGNALWIRE_RELAY_HOST` | RELAY | RELAY endpoint (default: `relay.signalwire.com`). Without it, RELAY reads `SIGNALWIRE_SPACE`, for compatibility, so set it wherever `SIGNALWIRE_SPACE` is set. |
 | `SIGNALWIRE_REST_BASE_URL` | REST | Override the REST base URL with a full `http(s)://` URL (local mock / private space / proxy). Precedence: `host` option > `SIGNALWIRE_REST_BASE_URL` > `SIGNALWIRE_SPACE`. |
 | `SIGNALWIRE_REST_CA_FILE` | REST | Path to a PEM CA bundle to trust for HTTPS REST requests (private/self-signed certificates). |
 | `SIGNALWIRE_RELAY_HOST` | RELAY | Override the RELAY WebSocket host (advanced/testing). Precedence: `host` option > `SIGNALWIRE_RELAY_HOST` > `SIGNALWIRE_SPACE` > built-in default. |

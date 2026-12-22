@@ -34,6 +34,8 @@ export interface PlayVerbConfig {
   say_gender?: 'male' | 'female';
   /** If true, auto-answer the call before playing audio. Default true. */
   auto_answer?: boolean;
+  /** http or https URL to deliver play status events. */
+  status_url?: string;
 }
 
 declare module './SwmlBuilder.js' {
@@ -51,7 +53,7 @@ declare module './SwmlBuilder.js' {
     /** Creates a new Bedrock AI Agent */
     amazon_bedrock(config?: unknown): this;
     /** Execute a sequence of instructions depending on the value of a JavaScript condition. */
-    cond(config?: Record<string, unknown>): this;
+    cond(config: Record<string, unknown>[]): this;
     /** Dial a SIP URI or phone number. */
     connect(config: Record<string, unknown>): this;
     /** Start noise reduction. You can stop it at any time using `stop_denoise`. */
@@ -89,17 +91,17 @@ declare module './SwmlBuilder.js' {
       /** Operator prompt — POM object, plain string, or {file: path}. */
       prompt: Record<string, unknown>; /** BCP-47 conversation language. Required. */
       lang: string; /** LLM model for sidecar tick + close-time summaries. */
-      model?: string; /** Both legs are required for sidecar mode. */
+      model?: string; /** The legs the sidecar hears: either one alone, or both (the default). On one leg, every final transcript from it starts a turn. */
       direction?: string[]; /** Which leg is the customer (turn-end trigger source). */
       customer_role?: string; /** Webhook URL for transcribe events AND sidecar events. */
       url?: string; /** SWAIG functions and MCP servers. */
-      SWAIG?: unknown; /** SWAIG permission overrides — pass-through to mod_openai. */
+      SWAIG?: unknown; /** SWAIG permission overrides — passed through to the AI engine. */
       permissions?: Record<string, unknown>; /** Initial sidecar global_data. */
       global_data?: Record<
         string,
         unknown
       >; /** Speech-recognition hints biasing ASR toward specific terms. */
-      hints?: string[]; /** Tunable knobs (idle_timeout_ms, ai_summary, etc.) — pass-through to mod_openai which validates them strictly. New tunables only land here. */
+      hints?: string[]; /** Tunable knobs (idle_timeout_ms, ai_summary, etc.) — passed through to the AI engine, which validates them strictly. New tunables only land here. */
       params?: Record<string, unknown>; /** Reserved for future runtime sub-actions. */
       action?: unknown;
     }): this;
@@ -224,11 +226,30 @@ declare module './SwmlBuilder.js' {
       status_url?: string;
     }): this;
     /** Send an outbound SMS or MMS message to a PSTN phone number. */
-    send_sms(config: Record<string, unknown> | number): this;
+    send_sms(
+      config:
+        | {
+            /** Phone number to send SMS message to in E.164 format. */
+            to_number: string; /** Phone number the SMS message will be sent from in E.164 format. */
+            from_number: string; /** Region of the world to originate the message from. Chosen based on account preferences or device location if not specified. */
+            region?: string; /** Array of tags to associate with the message to facilitate log searches. */
+            tags?: string[]; /** Required if `media` is not present. The body of the SMS message. */
+            body: string;
+          }
+        | {
+            /** Phone number to send SMS message to in E.164 format. */
+            to_number: string; /** Phone number the SMS message will be sent from in E.164 format. */
+            from_number: string; /** Region of the world to originate the message from. Chosen based on account preferences or device location if not specified. */
+            region?: string; /** Array of tags to associate with the message to facilitate log searches. */
+            tags?: string[]; /** Required if `body` is not present. Array of media URLs to include in the message. */
+            media: string[]; /** Optional if `media` is present. The body of the SMS message. */
+            body?: string;
+          },
+    ): this;
     /** Set script variables to the specified values. Accepts an object mapping variable names to values. Variables set using set can be removed using unset. */
     set(config?: Record<string, unknown>): this;
     /** Pause execution for a specified duration. */
-    sleep(durationOrConfig: number | { duration: number }): this;
+    sleep(durationOrConfig: number | string | { duration: number | string }): this;
     /** Send SIP REFER to a SIP call. */
     sip_refer(config: {
       /** The SIP URI to send the REFER to. */
@@ -282,7 +303,7 @@ declare module './SwmlBuilder.js' {
       meta?: Record<string, unknown>;
     }): this;
     /** Unset specified variables. The variables may have been set using the set method or as a byproduct of other statements or methods. Accepts a single variable name as a string or an array of variable names. */
-    unset(config: Record<string, unknown> | number): this;
+    unset(config: string | string[]): this;
     /** Enables secure payment processing during voice calls. When implemented, it manages the entire payment flow including data collection, validation, and processing through your configured payment gateway. */
     pay(config: {
       /** The URL to make POST requests with all the gathered payment details. This URL is used to process the final payment transaction and return the results through the response.  Visit https://developer.signalwire.com/swml/methods/pay/payment_connector_url for more important information. */

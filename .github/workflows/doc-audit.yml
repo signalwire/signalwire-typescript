@@ -27,6 +27,16 @@ jobs:
         with:
           path: typescript-sdk
 
+      - name: CI read App token
+        id: ci_read
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: Iv23liMXBU0JKr2Yxqcj
+          private-key: ${{ secrets.CI_READ_APP_KEY }}
+          owner: signalwire
+          repositories: porting-sdk
+
       - name: Checkout porting-sdk (contains audit_docs.py)
         uses: actions/checkout@v7
         with:
@@ -36,7 +46,7 @@ jobs:
           # (see porting-sdk/COORDINATED_PASS.md). No revert commit.
           ref: ${{ vars.PORTING_SDK_REF || 'main' }}
           path: porting-sdk
-          token: ${{ secrets.PORTING_SDK_TOKEN }}
+          token: ${{ steps.ci_read.outputs.token }}
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -48,7 +58,7 @@ jobs:
       - name: Setup Python (for audit_docs.py)
         uses: actions/setup-python@v6
         with:
-          python-version: '3.14'
+          python-version: '3.15'
 
       - name: Install porting-sdk script dependencies
         # NOT optional: the gate scripts reach the reference oracle through

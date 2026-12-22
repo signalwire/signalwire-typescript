@@ -342,7 +342,7 @@ const TYPE_AS_SAY_GENDER: Record<string, Set<string>> = {
  *
  * These interfaces match the Python SDK's named parameters for each verb:
  *   - AiVerbConfig mirrors: prompt_text, prompt_pom, post_prompt, post_prompt_url, swaig, **kwargs
- *   - PlayVerbConfig mirrors: url, urls, volume, say_voice, say_language, say_gender, auto_answer
+ *   - PlayVerbConfig mirrors: url, urls, volume, say_voice, say_language, say_gender, auto_answer, status_url
  *
  * Keyed by verbName. interfaceName is emitted as a top-level export in the generated file;
  * configType references that name; isOptional=true because all Python params are optional.
@@ -384,6 +384,8 @@ const CUSTOM_VERB_TYPES: Record<
       `  say_gender?: ${SAY_GENDER_TYPE};`,
       '  /** If true, auto-answer the call before playing audio. Default true. */',
       '  auto_answer?: boolean;',
+      '  /** http or https URL to deliver play status events. */',
+      '  status_url?: string;',
     ].join('\n'),
     isOptional: true,
   },
@@ -393,6 +395,7 @@ const CUSTOM_VERB_TYPES: Record<
 function generateVerbConfig(
   verbName: string,
   innerSchema: VerbSchemaProperty,
+  defs: Record<string, VerbSchemaProperty> = {},
 ): { configType: string; isOptional: boolean } {
   // Some verbs have non-object inner types (e.g. "label" is a string, "sleep" is anyOf)
   if (!innerSchema.type && !innerSchema.anyOf && !innerSchema.oneOf && !innerSchema.properties) {
@@ -405,9 +408,33 @@ function generateVerbConfig(
     return { configType: 'string', isOptional: false };
   }
 
-  // anyOf (e.g. "sleep" which accepts int or object)
+  // anyOf (e.g. "unset", a string or a list of strings): its branches' types
   if (innerSchema.anyOf && innerSchema.type !== 'object') {
-    return { configType: 'Record<string, unknown> | number', isOptional: false };
+    // A union of referenced object shapes (e.g. "send_sms"): each branch as the
+    // object it names, the union required when every branch has required keys
+    const branches = innerSchema.anyOf.map((b) => (b.$ref ? defs[b.$ref.split('/').pop()!] : b));
+    if (branches.every((b) => b?.type === 'object' && b.properties)) {
+      const shapes = branches.map((b) => generateVerbConfig(verbName, b!, defs));
+      return {
+        configType: shapes.map((c) => c.configType).join(' | '),
+        isOptional: shapes.some((c) => c.isOptional),
+      };
+    }
+    const unionType = mapVerbType(innerSchema);
+    return {
+      configType: unionType === 'unknown' ? 'Record<string, unknown>' : unionType,
+      isOptional: false,
+    };
+  }
+
+  // An array body (e.g. "cond"'s conditions); objects for referenced items
+  if (innerSchema.type === 'array') {
+    const items = innerSchema.items as VerbSchemaProperty | undefined;
+    const itemType = !items || items.$ref ? 'Record<string, unknown>' : mapVerbType(items);
+    return {
+      configType: `${itemType.includes('|') ? `(${itemType})` : itemType}[]`,
+      isOptional: false,
+    };
   }
 
   // oneOf with $ref (e.g. "play")
@@ -491,7 +518,10 @@ async function generateVerbMethods(schemaPath: string, outPath: string): Promise
     // Special handling for sleep
     if (verbName === 'sleep') {
       methods.push(`    /** ${cleanDesc} */`);
-      methods.push(`    sleep(durationOrConfig: number | { duration: number }): this;`);
+      // A duration in milliseconds (-1 for the rest of the call), or a SWML variable
+      methods.push(
+        `    sleep(durationOrConfig: number | string | { duration: number | string }): this;`,
+      );
       continue;
     }
 
@@ -512,7 +542,7 @@ async function generateVerbMethods(schemaPath: string, outPath: string): Promise
       continue;
     }
 
-    const { configType, isOptional } = generateVerbConfig(verbName, innerSchema);
+    const { configType, isOptional } = generateVerbConfig(verbName, innerSchema, defs);
     const paramSig = isOptional ? `config?: ${configType}` : `config: ${configType}`;
 
     methods.push(`    /** ${cleanDesc} */`);

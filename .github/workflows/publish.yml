@@ -20,6 +20,16 @@ jobs:
         with:
           path: signalwire-typescript
 
+      - name: CI read App token
+        id: ci_read
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: Iv23liMXBU0JKr2Yxqcj
+          private-key: ${{ secrets.CI_READ_APP_KEY }}
+          owner: signalwire
+          repositories: porting-sdk
+
       - name: Checkout porting-sdk (mock_relay test harness)
         uses: actions/checkout@v7
         with:
@@ -29,7 +39,7 @@ jobs:
           # an unmerged wave branch (see porting-sdk/COORDINATED_PASS.md).
           ref: main
           path: porting-sdk
-          token: ${{ secrets.PORTING_SDK_TOKEN }}
+          token: ${{ steps.ci_read.outputs.token }}
 
       - name: Checkout signalwire-python (Layer-D oracle source)
         uses: actions/checkout@v7
@@ -46,7 +56,7 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.14'
+          python-version: '3.15'
 
       - name: Install Python test harnesses (mock_relay + mock_signalwire)
         run: |
@@ -106,3 +116,25 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
+
+  # Republish the API reference for the version that just shipped.
+  #
+  # Called here rather than triggered by `release: published` inside
+  # reference-docs.yml: the Create GitHub Release step above uses
+  # secrets.GITHUB_TOKEN, and GitHub deliberately does not raise
+  # workflow-triggering events for that token, so a release trigger would never
+  # fire on this path. `needs: publish` also gives the ordering we actually want,
+  # with the docs going out only after the npm publish succeeded. If this job
+  # fails, the release itself is unaffected (npm and the GitHub Release are
+  # already done); repair the cause and use "Re-run failed jobs".
+  #
+  # Tags only: this workflow also runs on workflow_dispatch, and a branch name is
+  # not a release to publish the reference for.
+  reference-docs:
+    needs: publish
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: write   # the called workflow pushes the built site to gh-pages
+    uses: ./.github/workflows/reference-docs.yml
+    with:
+      tag: ${{ github.ref_name }}   # the `v*` tag that triggered this run

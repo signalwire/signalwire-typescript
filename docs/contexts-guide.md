@@ -222,6 +222,29 @@ Help the customer with their billing inquiry.
 - Offer to escalate if needed
 ```
 
+### Variables in Step Text
+
+The platform expands a step's variables, such as `${global_data.order_total}`, when the step is entered. Releases that have re-expansion rewrite the text in place before a request when a value it reads has changed (see [Conversation History Between Steps](#conversation-history-between-steps)); on earlier releases, and with a realtime model, a later `updateGlobalData()` doesn't change text the model already has. To show the new value there, return `FunctionResult.refreshStep()` with the current step's name after the update. Entering the step starts it over, and its `history` mode applies again.
+
+```typescript
+import { FunctionResult } from '@signalwire/sdk';
+
+const result = new FunctionResult('Added the drink.')
+  .updateGlobalData({ order_total: '$14.50' })
+  .refreshStep('take_order');
+```
+
+### Expected Answers
+
+When a step asks for a number with a known length, such as a ZIP code or a PIN, tell the recognizer how many digits to expect. It ends its wait for the number once the caller has said that many. Pass the exact count, or `minDigits` and `maxDigits` for a range, each from 1 to 64. The step emits it as `expected_answer`, which needs a platform release that has it.
+
+```typescript
+ctx.addStep('get_zip').setText("Ask for the caller's ZIP code.").setExpectedAnswer(5);
+ctx.addStep('get_pin').setText('Ask for the PIN.').setExpectedAnswer(undefined, { minDigits: 4, maxDigits: 6 });
+```
+
+A gather question takes its own, which replaces the step's while that question is asked: see [Expected Digits](#expected-digits). The exported `expectedAnswer()` function builds one, `{ digits: 5 }` or `{ min_digits: 4, max_digits: 6 }`, and checks it; an invalid count or shape throws.
+
 ### Managing Steps
 
 These methods find, remove, reorder and clear steps:
@@ -334,6 +357,15 @@ A later step that leaves out `setFunctions()` therefore keeps the tools of the s
 
 The SDK checks every name in a `functions` list, and in each gather question's `functions`, against the agent's registered tools. `validate()` throws for a name that isn't a registered tool or one of the reserved native tools.
 
+`ContextBuilder.stepsOffering(functionName)` returns the `[context, step]` pairs whose function list, or a gather question's, names the tool `functionName`. The functions a step without `setFunctions()` inherits from the step before it aren't counted, since they depend on how the caller got there; its gather questions' own function lists are. When every step lists its functions and none lists a registered tool, rendering the SWML logs a `tool_offered_by_no_step` warning for it, once: the model never gets that tool unless a function result turns it on with `toggleFunctions()`.
+
+Name only a step's own tools in what the model reads in that step. When a step lists its functions, rendering also logs a `tool_named_but_not_offered` warning, once each, for a registered tool named in the step's text, its criteria, its context's prompt (which goes before every step's text), a gather question, or a gate's output on one of its tools, when the step doesn't offer it. A name with an underscore counts anywhere; a one-word name counts only in backticks or before "(". `namedTools(text, tools)` finds the names. Tool results are built at run time, so check those in tests with `new CallSimulator(agent, { checkToolMentions: true })`.
+
+```typescript
+const builder = agent.defineContexts();
+console.log(builder.stepsOffering('place_order')); // e.g. [['default', 'confirm']]
+```
+
 ---
 
 ## End States
@@ -381,13 +413,43 @@ main.setText('Now handle the main request.');
 step.setHistory('hide');
 ```
 
-The three modes are these:
+The modes are these:
 
 - `keep`: hide nothing. Earlier steps' instructions and dialogue stay visible.
 - `default`: hide earlier step instructions, and keep the dialogue. This is the behavior when `history` isn't set.
 - `hide`: hide earlier instructions and the earlier dialogue. A `${step_history.*}` reference in this step's text brings back what you choose.
+- `isolate`: like `hide`, but only while the agent is in this step. When the step is left, the earlier dialogue returns and the step's own turns stay; the earlier instructions stay cleared, and what an earlier `hide` step hid stays hidden. Entering the step again isolates it again. Use it for a step that must see nothing else, such as a confirmation read-back. A platform without `isolate` treats it as `default`.
+- `spoken`: hide earlier instructions, and take every earlier tool call, tool result and turn-scoped system note (tool prompts, `ai-msg` injections, a gather's preamble) out for the rest of the call, while every spoken turn stays, the caller's and the agent's. A platform without `spoken` treats it as `default`.
 
-`Context.setHistory()` sets the default for every step in the context, and a step's own `setHistory()` overrides it. Any other value throws.
+`Context.setHistory()` sets the default for every step in the context, and a step's own `setHistory()` overrides it. Any other value throws. See [Conversation History Between Steps](#conversation-history-between-steps) for when each mode applies and what it keeps.
+
+### Conversation History Between Steps
+
+The mode applies when the step's instructions are injected, before the next request to the model. For a tool whose result changed the step, that's the follow-up request right after the result, so the mode covers everything before the exchange that triggered the change.
+
+| Mode | Earlier step instructions | Earlier tool calls and results | Earlier spoken turns |
+|---|---|---|---|
+| `keep` | Kept | Kept | Kept |
+| `default` (when unset) | Cleared | Kept | Kept |
+| `spoken` | Cleared | Gone for the rest of the call | Kept |
+| `hide` | Cleared | Gone for the rest of the call | Gone for the rest of the call |
+| `isolate` | Cleared | Gone while in the step | Gone while in the step |
+
+An end step, or one with a reset, takes no history pass: what the model saw stays as it was, and what an `isolate` step hid comes back. A reset step runs its reset in place of its text.
+
+`spoken`, `hide` and `isolate` also remove the turn-scoped system notes: tool prompts, `ai-msg` injections and a gather's preamble. All three keep the exchange that entered the step, as the step's start: the call whose action changed the step, its result, notes and `say`, and any caller words stored before the step was injected. The protection covers only the step it entered: after that the exchange is an ordinary entry, which each later step treats by its own mode. An action with `post_process` runs after the model's reply to its result, and its change keeps the call and everything stored from it on: the result and notes, the reply, and the caller's words stored meanwhile. A change by `next_step` keeps nothing. Platform releases before this keep nothing under `hide` and `isolate`, and nothing of a `post_process` change. An agent turn that spoke and called a tool keeps its words under `spoken`. `say` actions are spoken turns. Semantic gates judge the same turns the model sees, so `hide` takes the caller's earlier words from the gates as well, and `spoken` keeps them. A platform release without `isolate` or `spoken` treats the value as `default`.
+
+A consolidation's summary stays under `hide` and `spoken`, where it was added; `isolate` hides it while the step lasts. That's the summary the platform writes when the conversation nears the model's context limit, and the one `consolidate` writes on a step's or context's reset or a context switch. Consolidation and the sliding window keep the entries in force: the current step's instructions, with its context's prompt, and during a gather its current question and preamble.
+
+On platform releases that have it, the step's instructions are expanded again before a request when a value its text reads has changed, such as global data a tool set. The entry is rewritten in place, and no history mode runs, since the step hasn't changed. An end step, a gather question and a realtime model keep the text as it went in.
+
+Choose by what must survive between stages:
+
+- **`spoken`** at a stage boundary where the caller's earlier requests must stay but the finished stage's lookups shouldn't. A model that sees old tool results tends to call tools the current step doesn't offer.
+- **`isolate`** on a confirm step, so the read-back is all the model has, with the earlier conversation back once the step is left.
+- **`hide`** only where earlier talk must never come back.
+
+What the next stage needs from the last one belongs in `global_data`, shown in the step's text as `${global_data.name}`, not in a tool result the next stage was never meant to see. `${step_history.prev.summary}`, `${step_history.prev.dialog}` and `${step_history.all.dialog}` in a step's text bring back a summary or the transcript of earlier steps under any mode. In a test, `CallSimulator.modelView()` shows what the model gets after each step's mode.
 
 ---
 
@@ -443,8 +505,9 @@ While a question is asked, the platform deactivates the step's other functions. 
 |---|---|---|---|
 | `outputKey` | `string` | none | Key in global data that holds the answers. Without it, each answer is stored at the top level. |
 | `completionAction` | `string` | none | Where to go when every question is answered: `'next_step'` for the following step, or the name of a step in the same context. Without it, the step returns to its normal text. |
-| `prompt` | `string` | none | Text the platform adds once, when the first question starts. |
+| `prompt` | `string` | none | Preamble sent with every question, as a system message ahead of the question's own; each copy replaces the one before. Under the `keep` history mode it's sent with the first question only, and that copy stays. |
 | `isolated` | `boolean` | `false` | Default for every question. When `true`, a question is asked with the other questions and answers hidden from the model, so it must ask rather than work out the answer from an earlier one. The hidden turns stay in the call log. |
+| `sayQuestions` | `boolean` | `false` | When `true`, the platform says each question's text itself, word for word (its `${...}` filled in), when the gather reaches it. The model doesn't ask it, and is told the caller was just asked it in those words. The answer still goes through `gather_submit`, the model checking it and doing any `confirm` read-back. If the answer is unclear, or the caller stays silent, the model asks again in its own words. A greeting at the start of the call still plays first. A question's own `say` overrides this. A realtime model asks every question itself. |
 
 `validate()` throws when `completionAction` is `'next_step'` on the last step of a context, or names a step that isn't in the context.
 
@@ -461,6 +524,17 @@ While a question is asked, the platform deactivates the step's other functions. 
 | `prompt` | `string` | none | Extra instruction for this question. |
 | `functions` | `string[]` | none | Functions available during this question only. |
 | `isolated` | `boolean` | inherits the gather's setting | `true` hides the other questions and answers while this one is asked. `false` keeps them visible, even in an isolated gather. |
+| `expectedAnswer` | `ExpectedAnswer` | none | The digits the recognizer expects while this question is asked, `{ digits }` or `{ min_digits, max_digits }`. See [Expected Digits](#expected-digits). |
+| `say` | `boolean` | follows the gather's `sayQuestions` | `true` has the platform say this question itself. `false` has the model ask it, even in a gather that says its questions. |
+
+#### Expected Digits
+
+A question whose answer is a number of known length can tell the recognizer how many digits to expect, with `expectedAnswer`. It applies while that question is asked, in place of the step's `setExpectedAnswer()`.
+
+```typescript
+step.setGatherInfo({ outputKey: 'address' });
+step.addGatherQuestion({ key: 'zip', question: 'What is your ZIP code?', expectedAnswer: { digits: 5 } });
+```
 
 ### GatherInfo Serialization
 
@@ -480,7 +554,7 @@ While a question is asked, the platform deactivates the step's other functions. 
 }
 ```
 
-The SDK leaves `type` out when it's `'string'`, and `confirm` when it's `false`. A question's `isolated` appears whenever you set it, `false` included, so it can override the gather. `toDict()` throws for a gather with no questions.
+The SDK leaves `type` out when it's `'string'`, and `confirm` when it's `false`. A question's `isolated` and `say` appear whenever you set them, `false` included, so they can override the gather. The gather's `say_questions` appears only when it's `true`. `toDict()` throws for a gather with no questions.
 
 ---
 
@@ -553,7 +627,7 @@ These settings control what happens to the conversation history when the convers
 
 ### `setIsolated()`
 
-`setIsolated(true)` clears the conversation history when the conversation enters the context through `change_context`. The model starts with the context's system prompt and step instructions only:
+`setIsolated(true)` clears the conversation history when the conversation enters the context through `change_context`: the platform drops every entry but the first, the base system prompt. The model starts with the base prompt and the context's step instructions only:
 
 <!-- snippet: no-run illustrative fragment: references the assumed `cb` from the page prelude (declared type-only in the shared snippet-setup), not a standalone program -->
 ```typescript
@@ -581,7 +655,7 @@ ctx.setFullReset(true);
 
 ### Step-Level Reset Options
 
-A step can reset the conversation when the conversation enters it:
+A step can reset the conversation when the conversation enters it. A step with any reset setting is terminal: the platform runs the reset in place of the step's text, and step mode ends there, so use it for a step that hands the call over to a new prompt. Rendering logs `step_reset_is_terminal` for it, and `context_reset_without_system_prompt` for a context's `setConsolidate()`, `setFullReset()` or `setUserPrompt()` without a system prompt, since a context's reset runs only with one:
 
 ```typescript
 const step = ctx.addStep('fresh_start');

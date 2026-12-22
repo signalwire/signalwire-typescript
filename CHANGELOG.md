@@ -3,6 +3,582 @@
 All notable changes to `@signalwire/sdk` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## 3.18.2 (2026-12-11)
+
+### Fixed
+
+- The AI chat gateway answered every `log`, `start` or `end` the chat
+  service refused with a `502 chat service error`. A page reopening a
+  stored handle whose conversation had expired got one. It now answers
+  `404 {"error": "conversation not found"}` for a conversation that's gone,
+  so the page can start a new one; `429` for a rate limit; `409` for a turn
+  still running; and `502` for any other refusal. `end` on a conversation
+  that's already gone answers `{"status": "ended"}`. A chat service it
+  can't reach, or that sends nothing for the client's read idle timeout
+  before it starts answering, is a `502 {"error": "chat service
+  unavailable"}`, `chat` included.
+- `ai_sidecar`'s `direction` takes either leg alone as well as both, as the
+  platform now does; the bundled schema required both.
+
+### Changed
+
+- The AI chat gateway logs each answer it gives for a chat service that
+  refused or couldn't be reached, with the conversation id (never the
+  handle), the method and how long the service took, and warns when the
+  service hasn't started answering after 5 seconds
+  (`SLOW_UPSTREAM_SECONDS`).
+
+## 3.18.0 (2026-12-02)
+
+### Fixed
+
+- `toggleFunctions()` and `setMetadata()` reached no other tool of the
+  agent. The platform scopes both by each tool's `meta_data_token`, and a
+  tool without one gets a token from its URL, so a secure tool, whose URL
+  carries a token of its own, sat in a scope of its own. An agent's tools,
+  DataMap tools included, now share one `meta_data_token`, stable for the
+  agent (a hash of its name and route, the same as the Python SDK's), so a
+  tool's toggle turns its other tools on and off and they share metadata. A
+  tool's own `meta_data_token` (in `extraFields`) still wins.
+
+### Changed
+
+- `toggleFunctions()`'s `active` may be a number of calls the function
+  stays on for.
+- `CallSimulator` scopes toggles and metadata as the platform does: a toggle
+  reaches only the tools that share the calling tool's `meta_data_token`;
+  each tool request carries its token's `meta_data` and the token;
+  `set_meta_data` and `unset_meta_data` change the token's store; a tool's
+  own `meta_data` starts its token's; and a numeric toggle counts down with
+  each call that runs.
+
+## 3.15.3 (2026-11-23)
+
+### Fixed
+
+- A tool's soft argument check runs for every schema. Its validator was
+  strict, so a schema with a `format` (`email`, `date-time`, `uri`) or a
+  keyword Ajv doesn't recognize failed to compile, and the check was
+  skipped with only a debug log. Unknown keywords are now ignored, and
+  Draft-7's formats are checked with the new `ajv-formats` dependency, as
+  Python's jsonschema-rs checks them, so `'not-an-email'` for a
+  `format: 'email'` argument warns. `idn-email`, `idn-hostname`, `iri` and
+  `iri-reference` aren't checked, and a few edge cases differ from Python's.
+  Any other format is ignored. (Python 3.15.2 fixed its own silently skipped
+  check.)
+- Docs and JSDoc that disagreed with the code:
+  - `stepsOffering()`'s parameter is `functionName`.
+  - `setMultilingual()` sends its config as given, without the voice checks
+    of the other voice methods.
+  - `Dialer` takes `url` or `swml`, exactly one of them.
+  - The record's key is the service's `namespace` when it has one.
+  - `pay()`'s `aiResponse` is set after the pay verb, not before it, and
+    the JSDoc documents it.
+
+## 3.15.1 (2026-11-21)
+
+### Changed
+
+- The docs for `setAgentVoice()` and `setFallbackVoice()` drop their note on
+  platform releases, and an earlier entry here drops the platform commit it
+  cited. Comments, tests, the bundled SWML schema's descriptions and the
+  generated SWAIG, SWML and RELAY types no longer cite the platform's
+  source. The API reference's `hold()` signature shows the duration string
+  its `timeout` has taken since 3.13.0.
+- A test pins what an agent with no voice settings renders, as it always
+  has: a voice given as one string is still sent as its voice, engine and
+  model, and numeric params are still numbers.
+
+## 3.15.0 (2026-11-21)
+
+### Added
+
+- `setAgentVoice()` sets the agent's own voice (the AI verb's `voice`), for
+  a language with none of its own, and `setFallbackVoice()` the voices tried
+  once a language's or the agent's have all failed, before the platform's
+  own last resort (`fallback_voice`). Each takes one voice or a list of up
+  to 8, and the per-request copy carries both. The AI verb's key check
+  accepts both keys, which the published schema doesn't list yet
+  (`PLATFORM_KEYS_AHEAD_OF_SCHEMA`).
+
+## 3.14.0 (2026-11-20)
+
+Parity with signalwire-python 3.14.0: gather questions the platform says
+itself, and `send_sms` typed as the spec's SMS bodies.
+
+### Added
+
+- Gather questions the platform says itself: `setGatherInfo({ sayQuestions:
+  true })` has the platform say each question word for word when the gather
+  reaches it, the model being told the caller was just asked it; the answer
+  still goes through `gather_submit`. A question's `say` overrides it, and
+  `false` is emitted so the model asks that one. `GatherInfo` takes
+  `sayQuestions` and `GatherQuestion` takes and exposes `say`. A realtime
+  model asks every question itself, and a platform build without it ignores
+  the setting and the model asks.
+
+### Changed
+
+- The builder's `send_sms()` is typed as one of the SMS bodies the spec
+  allows: `to_number`, `from_number` and a `body` or `media`. It was an open
+  object. `cond`, `sleep`, `unset` and `return` already took the bodies
+  Python 3.14.0 now types (#151-#154).
+
+## 3.13.0 (2026-11-20)
+
+Parity with signalwire-python 3.13.0: `signalwire.operations`, its task
+packs and two prefabs built on them, and fallback voices.
+
+### Added
+
+- `@signalwire/sdk/operations`: an agent written as what it can do for a
+  caller. Each operation is a class that extends `Operation`, with `Field`
+  properties, a `static description` the model reads, and
+  `prepare(call, values)`, which returns a `Change` or throws `Need` or
+  `Refuse`. The SDK generates the tools, steps, gates and the call's record
+  in `global_data`, and runs every change the same way: read back, one yes,
+  the writes, the record. A request made while another change waits is
+  combined with it, set aside, or refused by per-operation hooks.
+  `ServiceAgent` is the prefab; `new Operations(opts).install(agent)` puts
+  it on any `AgentBase`, adding to the agent's own prompt sections, steps
+  and initial step rather than replacing them. Money is exact, kept as the
+  reference's `Decimal` writes it, in the currency each change or the
+  service gives (`currency`, `formatMoney`, `CURRENCIES`, `moneyFormat`);
+  the medium is given (`medium`) or found on each call's first request;
+  every generated string has a key in `DEFAULT_WORDING` that `wording`
+  replaces; the rules change by key; and `namespace` names everything a
+  service generates, so two can share an agent. The record carries a
+  version (`v`). See docs/operations.md.
+- `@signalwire/sdk/operations/infobot`: `InfoBotKnowledge` answers from a
+  corpus with a search you supply (sync or async) and your own ranking and
+  grounding rules, and can take a caller's details for a follow-up;
+  `Continuity` carries a conversation between voice and chat; and
+  `sayIntoCall` speaks on a live call through the REST API.
+- Task packs, against your own backend given as functions: `Appointments`,
+  `Messages` and `Payments` (a card payment the model never hears: the
+  amount comes from your `charge` function, the platform's pay verb takes
+  the card, and the outcome is read from what the platform recorded).
+  `Change.then` tells the model what to do once a change is made.
+- `FrontDeskAgent` (with `Department`) and `PersonalAssistantAgent`: a
+  business's front desk and an assistant for one person, who screens
+  callers and puts them through with a whisper the person accepts with a
+  key, and otherwise takes a message or books time.
+- `Dialer` places an outbound call to an agent only once every check
+  passes (`consented`, `callingHours` read on the callee's own clock, or
+  your own), and otherwise throws `NotPlaced` with the reason and makes no
+  request.
+- `new CallSimulator(agent, { requestFields })` adds fields such as
+  `caller_id_num` to every tool request, as the platform sends them.
+- Fallback voices: a voice can be a list of up to 8 in the
+  `engine.voice:model` form, the first speaking and the rest tried in order
+  when it fails, in `addLanguage()`, `FunctionResult.changeVoice()` and
+  `setMultilingual()`'s languages. `setDefaultVoice()` sets the SWML
+  variable `default_voice` before the AI verb, for every voice the agent
+  leaves out, by language. `CallingErrorEvent` types a voice failure's
+  fields: the voice that failed and why, the one that took over
+  (`fallbackIndex`, `fallbackSource`), and `fatal`.
+- Durations: `setEndOfSpeechTimeout()`, `setSpeechEventTimeout()` and
+  `hold()`'s timeout take strings such as `'1.5s'`, `'500ms'` or `'2m'`, as
+  the AI params counted in milliseconds and `hard_stop_time` do.
+
+TypeScript has no keyword arguments or decorators: options are objects,
+an operation registers with `agent.operation(Class, opts)`, and a lookup is
+`fn(call, args)` with its `fields` given. `prefilled()`, `LegStore` and
+`Dialer.place()` are async.
+
+### Deprecated
+
+- `ConciergeAgent`, whose availability check answers yes for any listed
+  service with no calendar behind it; use `FrontDeskAgent` with
+  `Appointments` and `InfoBotKnowledge`. `ReceptionistAgent`; use
+  `FrontDeskAgent`. `FAQBotAgent`; use `InfoBotKnowledge`. Each still
+  works, and emits a `DeprecationWarning` once when it's made.
+
+### Changed
+
+- `addLanguage()` splits a voice in the `engine.voice:model` form into
+  `voice`, `engine` and `model`, as the reference does; it was sent whole.
+- A vouched tool's `data_supplied_by_user` argument now asks the model
+  whether the user gave the details the call needs themselves. It asked
+  whether every other argument was what the user said, and a model
+  answered that honestly with false for a tool whose arguments include an
+  id it had looked up, so the tool was refused again and again.
+
+## 3.12.2 (2026-11-20)
+
+Parity with signalwire-python 3.12.2.
+
+### Added
+
+- `Call.ring(extra?)` sends 180 Ringing on an inbound call without answering
+  it (`calling.ring`). Like answering, ringing takes control of the call, so
+  it can't be passed afterwards.
+- `SwaigRequest` types `tool_call_id`, the id of the model's tool call, so
+  a webhook can tell a resend from the model calling again (porting-sdk's
+  SWAIG specs).
+
+### Fixed
+
+- `Proposal.propose()` and `askAgain()` set `semantic_state` in an action of
+  its own before the read-back's `say`. When the caller talked over the
+  read-back, the platform skipped the rest of that action, so the state was
+  never recorded and the confirm gates judged the yes against the previous
+  read-back. The read-back is still the proposal's first turn.
+- `Proposal`'s confirm gates refuse a yes with `backToBackFunctions(false)`,
+  which the platform keeps for the call, so after one refused yes every
+  later tool result, a lookup included, had to be followed by words.
+  `propose()`, `askAgain()` and `complete()` now turn chaining back on
+  (`'forever'`, the call's default); `complete()` puts it ahead of anything
+  the result already has.
+- The REST client's retry honors a `Retry-After` HTTP-date, in any of its
+  three forms, as well as delta-seconds (#125). A date without a zone is UTC;
+  a past date retries at once; a negative or non-finite delay, or a value
+  that's neither form, leaves the computed backoff.
+- The docs say that `setDynamicConfigCallback()` replaces callbacks
+  `addPerCallConfig()` added before it, so the order of the two calls matters
+  (#177).
+
+## 3.11.0 (2026-11-20)
+
+Parity with signalwire-python 3.11.0: verb bodies, checked hooks, a schema
+path that has to load, and the RELAY host.
+
+### Added
+
+- `SchemaUtils.loadError` says why the schema at `schemaPath` couldn't be
+  loaded (`'no such file'`, or the parse error), or is `null`.
+- The builder's generated verb methods are typed from the schema for verbs
+  whose body isn't an object: `cond()` takes its conditions,
+  `unset()` a name or a list of names, and `sleep()` a SWML variable too.
+
+### Changed
+
+- A verb body that isn't a JSON value (`undefined`, `null`, a function, a
+  bigint, a non-finite number, a `Map`, a `Set` or another class instance)
+  throws a `TypeError` wherever a verb is added, with validation off too.
+- A `sleep` duration must be a positive number of milliseconds or `-1`, and
+  not a boolean, with validation on: the platform errors on `0` and does
+  nothing useful with other negatives (#149).
+- `addPreAnswerVerb()`, `addAnswerVerb()`, `addPostAnswerVerb()` and
+  `addPostAiVerb()` check the verb when it's added, so a bad config throws
+  there instead of when the SWML is rendered (#148). They take any body
+  `addVerb()` does.
+- An explicit `schemaPath` that's missing or isn't valid JSON throws when the
+  service or agent is created, naming the path and the cause, instead of
+  falling back to the bundled schema (#146). It's read relative to the
+  working directory, once: per-request copies share it.
+- The RELAY client's `SIGNALWIRE_RELAY_HOST` is the documented way to set
+  its host; `SIGNALWIRE_SPACE` is still read after it, for compatibility.
+
+### Fixed
+
+- Without a full validator, the fallback found a verb's required fields only
+  when they were declared inline. It now follows `$ref`s and union branches,
+  so an empty `send_sms` is refused (#150).
+- `RelayClient.dial()`'s `maxDuration` is documented in seconds, as the
+  platform applies it, not minutes (#98).
+- An empty `SIGNALWIRE_RELAY_HOST` or `SIGNALWIRE_SPACE` (or `host` option) is
+  skipped, as the reference skips it: the RELAY client used an empty host.
+- The Fabric subscriber example mints its token with the subscriber's email.
+  A reference that matches no subscriber creates a new one, so minting with
+  the subscriber's id left a stray subscriber on every run (#188).
+
+## 3.10.3 (2026-11-18)
+
+Parity with signalwire-python 3.10.3: the `spoken` history mode, and a call
+simulator that shows what the model gets after each step's history mode,
+checked against the platform (end and reset steps, proposal changes).
+A platform release without the behavior below treats `spoken` as
+`default`.
+
+### Added
+
+- History mode `spoken`, for `Step.setHistory()` and `Context.setHistory()`
+  (`HISTORY_MODES`): earlier step instructions, tool calls, tool results and
+  turn-scoped system notes (tool prompts, `ai-msg` injections, a gather's
+  preamble) leave the model's context for the rest of the call, and every
+  spoken turn stays, `say` actions included. An agent turn that spoke and
+  called a tool keeps its words. Use it at a stage boundary where the caller's
+  earlier requests must stay but the finished stage's tool results shouldn't.
+- `CallSimulator.modelView()` gives the conversation the model gets now,
+  after each step's history mode: the step's instructions injected before the
+  next request, the exchange that entered a step kept, a result's `say` held
+  after the call's result and notes, and the step's text expanded again when a
+  value it reads changes. `gateConversation(gate)` gives the dialogue a gate
+  judges (its `since` mark, a proposal, or the window, then `history`
+  entries), and `historyMode()` the current step's mode.
+- The simulator runs a `post_process` result's actions after the model's
+  reply, given with `agentSays()`; a newer such result replaces actions still
+  waiting. A proposal and a gate mark date from the start of the result's
+  action list.
+
+### Fixed
+
+- `FunctionResult.pay()` runs `pay` before the `set` of `ai_response`. SWML
+  `set` expands `${pay_result}` when it runs, so setting it first gave the
+  model an empty payment status (#231; signalwire-python#176, 3.10.3).
+
+### Changed
+
+- The docs describe the platform's history behavior: `hide`, `isolate` and
+  `spoken` keep the exchange that entered the step (the call whose action
+  changed it, its result, notes and `say`), a `post_process` change keeps its
+  call and what followed, and `next_step` keeps nothing; a consolidation
+  summary stays under `hide` and `spoken`; the step's text is expanded again
+  when a value it reads changes; `updateSettings()` merges per key; and a
+  proposal or mark dates from the start of the result's action list. A new
+  Contexts and Steps Guide section, Conversation History Between Steps,
+  covers when each mode applies.
+
+## 3.9.0 (2026-11-13)
+
+Parity with signalwire-python 3.9.0: tool-name and reset checks, a
+`noBargeNextResponse()` action, and doc fixes after 3.8.0. It's the first
+release with the 3.8.0 changes below.
+
+### Added
+
+- Rendering logs `tool_named_but_not_offered`, once each, when a step that
+  lists its functions names a registered tool it doesn't offer: in its text,
+  its criteria, its context's prompt, a gather question, or a gate's output on
+  one of its tools. The model reads the name and may call a tool it doesn't
+  have. `namedTools(text, tools)` finds the names; a one-word name counts only
+  in backticks or before "(".
+- `FunctionResult.noBargeNextResponse()` has the next spoken reply play whole,
+  with what the caller says during it held until after it. It needs a platform
+  release that has the action.
+- Rendering logs `step_reset_is_terminal` for a step with a reset, whose text
+  the platform never runs, and `context_reset_without_system_prompt` for a
+  context's consolidate, full reset or user prompt, which act only with a
+  system prompt. Each is logged once, across per-request copies too.
+- `new CallSimulator(agent, { checkToolMentions: true })` rejects a call with
+  `ToolMentionError` when its result names a tool the step it leaves the call
+  in doesn't offer.
+
+### Fixed
+
+- The docs said a slow tool can run more than once on a retry; since 3.8.0 the
+  agent answers a retry with the first attempt's result. They now say the
+  record is kept per process, so with several replicas a retry that reaches
+  another one runs the tool again.
+- `Context.setIsolated()` says what the platform does: it drops every entry
+  but the base prompt, rather than the whole conversation.
+- The step reset methods say what the platform does: a step with a reset is
+  terminal. The `next_step` schema is rewritten when a step loads, not every
+  turn.
+
+## 3.8.0 (2026-11-13)
+
+Tagged but not published: its changes first ship in 3.9.0.
+
+Parity with signalwire-python 3.8.0, the voice-agent toolkit: newer semantic
+gate keys, tool outcomes and options, tool middleware with retry dedupe, the
+caller's own words, speech helpers, conversation patterns and a call
+simulator. The gate keys, `semantic_gate_dialogue`,
+`unavailable_function_response`, `semantic_gate_mark` and `expected_answer`
+need a platform release that has them: one with gates but without a key
+refuses the function, as it treats an unknown gate key as an error.
+
+### Added
+
+- Semantic gates take the platform's newer keys. `new SemanticGate(question,
+threshold, onFail, { dialogue, history })` sets the dialogue one gate
+  judges, `'window'` or `'proposal'` and 1 to 100 entries, in place of the
+  agent's; every gate of a function must set the same ones, as the platform
+  requires, and rendering throws when they differ. `unclear: true` asks yes,
+  no or unclear, and `onUnclear` is what the model gets for an unclear
+  answer. `since` anchors a gate's dialogue at a mark your code sets with the
+  new `FunctionResult.setSemanticGateMark(name)` action.
+  `setSemanticGates({ dialogue })` sets the agent's `semantic_gate_dialogue`.
+- `setUnavailableFunctionResponse(text)` sets what the model is told when it
+  calls a tool it can't use now, with `${function}`, `${tools}` and
+  `${steps}`.
+- `defineTool({ vouched: true })` adds a required boolean argument,
+  `data_supplied_by_user`, in which the model says every argument came from
+  the caller. Unless it's true, the handler doesn't run, and the model is
+  told to get the answer from the caller first.
+- `ToolRefusal`: throw `new ToolRefusal(toolResult, toolPrompt)` from a
+  handler or middleware to decline a call with an outcome you know. It
+  bypasses the `onError` hooks.
+- `FunctionResult.backToBackFunctions(value)` sets whether the model may call
+  another function right after a result (`true`, `false` or `'forever'`).
+- `FunctionResult.refreshStep(name)` enters the current step again, so step
+  text that shows `${global_data.*}` values, which are expanded once on
+  entry, shows the new ones.
+- `Step.setExpectedAnswer(digits)` (or `{ minDigits, maxDigits }`), the
+  `expectedAnswer()` helper and a gather question's `expectedAnswer` tell the
+  recognizer how many digits the caller's answer has, so it ends its wait
+  once they're said.
+- `defineTool({ nullableOptional: true })` and
+  `setNullableOptionalParameters()` let the model send null for optional
+  arguments, as strict provider schemas require; a null reaches the handler
+  as an argument not given.
+- `defineNativeTool(name, description, parameters?, fields?)` defines a
+  function the platform implements itself, sent with `web_hook_url:
+"native"`, under your own description.
+- Tool middleware: `addToolMiddleware(fn)` and `defineTool({ middleware })`
+  run `fn(name, args, rawData, callNext)` around tool calls; `callNext`
+  returns a promise of the handler's result. On `SWMLService` too, so a
+  plain service's tools have them.
+- A transport retry of a tool request no longer runs the tool twice.
+  SignalWire sends a request again, with the same `tool_call_id`, after a
+  timeout, a failed connection or a 5xx; the agent answers the retry with
+  the first attempt's result, and one that arrives while the first is still
+  running waits for it. A call the model makes again has a new
+  `tool_call_id` and runs. On by default, and shared with per-request
+  copies; `setToolResendDedupe(false)` turns it off. The state lives in the
+  process, so replicas each keep their own.
+- The caller's own words in a handler: `callerTurns(rawData)` reads what the
+  caller said from the request's conversation, and `defineTool({
+needsConversation: true })` turns on `swaig_post_conversation` so requests
+  carry it. `recordSpeechFinals()` and `speechFinals(callId)` keep the
+  recognizer's finals with their word confidences, from the platform's
+  `ai.speech_detect` events, and `onAiEvent(handler)` receives every AI
+  event; the agent sets `event_webhook_url` to its new `/ai_events` endpoint
+  for them (POST, JSON, size-limited, authenticated and signature-checked as
+  the agent's other endpoints are). Register them on the agent, not in a
+  per-request callback.
+- Speech helpers: `sayDigits`, `sayLastDigits`, `sayMoney` and `numberWords`
+  give the words a voice should say for digits and amounts, which
+  `addPronunciation` can't fix, since the platform normalizes text before its
+  pronunciation rules run. `sayMoney` takes a number, a bigint or a decimal
+  string and rounds half up from its decimal digits. `readSpelled` reads what
+  a caller spelled (letters, letter names, "S as in Sam", NATO words, "double
+  l", digits), `spokenEmail` reads an address said aloud, and
+  `spellingVariants` expands letters the recognizer confuses, with groups you
+  supply.
+- `Proposal` is the platform's confirm pattern: `propose()` reads a change
+  back and records it in `semantic_state` in one action object, and
+  `confirmGates()` gives the confirm tool the three gates (answered, agreed,
+  read back) judged on the proposal's dialogue, with an `onFail` that quotes
+  the proposal. `askAgain()` and `complete()` round it out.
+- `RequestList` keeps what the caller asked for while the agent was busy, in
+  the call's `global_data`, with step text that lists it, to take up when the
+  current task is done.
+- `CallSimulator` runs an agent's tools through a simulated call, checked as
+  the platform checks them: the step's function list (with the platform's
+  reply for a tool it won't run), the semantic gates from a callback, and
+  each result's actions on the call's state. Tools run as the `/swaig` route
+  runs them. `RequestRecorder` middleware records tool requests for
+  `CallSimulator.replay()`.
+- [Conversation Patterns](docs/conversation_patterns.md), a new guide.
+- `ContextBuilder.stepsOffering(name)` lists the steps whose function lists
+  name a tool. Rendering logs `tool_offered_by_no_step` once for a
+  registered tool that no step offers, when every step lists its functions.
+
+### Changed
+
+- A tool handler that throws now tells the model the function failed before
+  it finished, so whether it took effect is unknown, with a tool prompt not
+  to tell the caller it worked or that it didn't. It used to return "Sorry, I
+  couldn't complete that action. Please try again or contact support if the
+  issue persists.", which let the model guess the outcome. The error is
+  logged; the `onError` hooks and a tool's `errorMessage` still come first.
+  `DEFAULT_SWAIG_ERROR_MESSAGE` is deprecated.
+- A handler that returns an object with neither `response` nor `action` gives
+  the model the object as JSON, and an empty object says the outcome is
+  unknown. It used to answer "Function completed successfully", dropping the
+  object. A handler that returns nothing answers "Function executed
+  successfully"; it used to answer "undefined". Handler types allow `void`.
+- A plain `SWMLService`'s `/swaig` route runs tools with the same rules as an
+  agent's: the vouched check, middleware, the retry dedupe and the outcome
+  rules.
+
+## 3.7.2 (2026-11-12)
+
+Parity with signalwire-python 3.7.7: the chat-session token fix, a plain
+`SWMLService` on an `AgentServer`, the `isolate` history mode and the schema
+validator warning.
+
+### Added
+
+- A step's or context's history mode can be `"isolate"`:
+  `step.setHistory('isolate')`. While the agent is in the step, the model
+  sees none of the earlier dialogue and none of the earlier step
+  instructions, as with `"hide"`. When the agent leaves the step, the
+  earlier dialogue comes back, and the step's own turns stay; the earlier
+  instructions stay cleared, and what an earlier `"hide"` step hid stays
+  hidden. Entering the step again isolates it again. On a context, it
+  applies to every step that doesn't set its own mode. A platform without
+  isolate treats it as `"default"`. Parity with signalwire-python 3.7.7.
+
+### Fixed
+
+- A chat session's post-prompt summary was refused with `403`, so its
+  transcript never saved. The chat service fetches an agent's SWML under the
+  conversation's id, so the SDK mints that SWML's tokens for the
+  conversation, but the summary can arrive under the chat service's own call
+  id, with the conversation's id as `conversation_id`. A token is now
+  accepted when it names the request's `call_id` or its `conversation_id`,
+  for post-prompt summaries and secure functions alike. A voice call, where
+  the two are the same, is unchanged, and the token still has to name this
+  call or conversation. A `call_id` that isn't a non-empty string is
+  refused, and an accepted chat request logs no token mismatch. Parity with
+  signalwire-python 3.7.4 (#166).
+- `AgentServer` hosts a plain `SWMLService` next to its agents, as
+  signalwire-python 3.7.6 does. Registering one made every request under its
+  route answer with 500. Use `new AgentServer<SWMLService>()`:
+  `AgentServer<T extends SWMLService = AgentBase>` is now generic over what
+  it hosts, so `getAgent()` and `getAgents()` keep returning agents on a
+  plain `new AgentServer()`. The service answers at its route with or
+  without a trailing slash, under its own basic auth, and serves its
+  `/swaig` endpoint and routing callbacks; the agent endpoints
+  (`/post_prompt`, `/check_for_input`, `/debug`) aren't served for it.
+- `SWMLService.asRouter()` returns a router whose routes are relative to
+  the service's route, as the reference's `as_router()` does, so a host can
+  mount it at any prefix. It returned the service's own app, so a service at
+  `/menu` mounted at `/menu` served `/menu/menu`. The router's own routes
+  and callbacks carry the service's security headers, CORS and basic auth,
+  and it has no middleware for every path, so it leaves a host's other
+  routes alone; a route you add to the router checks auth itself, as with
+  `AgentBase.asRouter()`. A `SWMLService` route
+  drops a trailing slash (`/menu/` is stored as `/menu`), as the reference
+  does, so it's served the same mounted or on its own.
+- A plain `SWMLService` serves its routing callbacks under its route
+  (`/menu/sip`), as the reference does, and still at the bare path
+  (`/sip`), where earlier releases served them. A callback registered after
+  the service has served a request now answers; it used to throw.
+- Where the SWML schema can't be compiled, as on a runtime that blocks code
+  generation from strings (Cloudflare Workers), verb validation falls back
+  to checking verb names and required fields, and now logs
+  `schema_validator_unavailable` once instead of falling back silently, as
+  signalwire-python 3.7.2 does.
+
+## 3.7.1 (2026-10-14)
+
+Parity with signalwire-python 3.7.1, and `onCallStart()` from its main branch (#118).
+
+### Added
+
+- Semantic gates take `visual_input`: how many of the caller's newest video
+  frames the decision model sees with the gate, `true` for 1 or a whole
+  number up to 5 (`MAX_VISUAL_INPUT`). `new SemanticGate(..., { visualInput })`
+  sets it, and gate objects are checked by the platform's rule. 3.6.0
+  refused the key, so a gate that looks at the caller's video could only be
+  written in raw SWML.
+- `AgentBase.onCallStart()` registers handlers that run when the call
+  starts, before the AI's first turn: the counterpart of `onCallEnd()`. It
+  wraps the platform's reserved `startup_hook` function. A handler receives
+  the SWAIG request and may return a `FunctionResult`: its actions run at
+  once, and its response text is added to the conversation as a system
+  message the model reads before it speaks. Handlers run in registration
+  order, and an exception is logged, not raised.
+
+### Documentation
+
+- How to reject a call from the per-call configuration callback
+  (`addPerCallConfig()`): build the agent with `play` and `hangup`
+  post-answer verbs and no tools, and have the callback add the tools and
+  call `clearPostAnswerVerbs()` only for a call it accepts. A callback that
+  fails leaves the call rejected. See "Rejecting a Call" in
+  `docs/agent-guide.md`.
+- The SWAIG function webhook timeout: the platform waits up to 30 seconds to
+  connect and 120 seconds for a tool's reply, and sends the request again, up
+  to 3 times, after a failed or timed-out request or a 5xx. The caller hears
+  nothing meanwhile, so tools should answer quickly and send late results into the call with
+  `calling.aiMessage()` on a `RestClient`. See "Slow tools and the webhook
+  timeout" in `docs/agent-guide.md`.
+
 ## 3.6.0 (2026-10-05)
 
 Parity with signalwire-python 3.6.0: semantic gates, `changeVoice()`, and

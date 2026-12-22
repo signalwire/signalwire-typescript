@@ -267,6 +267,7 @@ signalwire.core.agent_base.AgentBase.handle_request: TS override of the framewor
 signalwire.core.agent_base.AgentBase.get_tools: TS-native AgentBase accessor / utility — aggregates state that is a private attribute or cross-mixin helper in Python
 signalwire.core.agent_base.AgentBase.on_error: TS-native agent-level SWAIG error hook (#19371) — Python has no programmatic error surface on tool dispatch; registers a callback invoked when a tool handler throws, for reporting + optional response control
 signalwire.core.agent_base.AgentBase.ensure_tools_defined: TS-native idempotent guard (#19370) — auto-invokes defineTools() once so a forgotten explicit call no longer yields a tool-less agent; Python has no separate define-tools lifecycle hook
+signalwire.operations.agent.ServiceAgent.ensure_tools_defined: TS lifecycle override of AgentBase.ensureToolsDefined (see that entry) — runs the agent's own defineTools() and then installs its Operations, once, the first time tools are needed; the reference does the install in compile(), which TS also has
 signalwire.core.agent_base.AgentBase.replace_global_data: TS-native true-replace path (#19376) — Python's set_global_data only merges (.update()); this clears all prior keys (incl. skill-contributed) and sets a fresh global_data, the unambiguous counterpart to the merging setGlobalData/updateGlobalData
 signalwire.core.agent_base.AgentBase.handle_mcp_request: TS-native AgentBase accessor / utility — aggregates state that is a private attribute or cross-mixin helper in Python
 signalwire.core.agent_base.AgentBase.is_mcp_server_enabled: TS-native AgentBase accessor / utility — aggregates state that is a private attribute or cross-mixin helper in Python
@@ -472,6 +473,8 @@ signalwire.core.swml_service.SWMLService.get_app: TS SWMLService exposes richer 
 signalwire.core.swml_service.SWMLService.get_builder: TS SWMLService exposes richer handler-registration / config getters
 signalwire.core.swml_service.SWMLService.render_swml: TS SWMLService exposes richer handler-registration / config getters
 signalwire.core.swml_service.SWMLService.set_on_request_callback: TS SWMLService exposes richer handler-registration / config getters
+signalwire.core.swml_service.SWMLService.add_tool_middleware: TS SWMLService directly exposes the SWAIG tool registry on the base class — Python folds these into AgentBase via the ToolMixin
+signalwire.core.swml_service.SWMLService.define_native_tool: TS SWMLService directly exposes the SWAIG tool registry on the base class — Python folds these into AgentBase via the ToolMixin
 signalwire.core.swml_service.SWMLService.define_tool: TS SWMLService directly exposes the SWAIG tool registry on the base class — Python folds these into AgentBase via the ToolMixin
 signalwire.core.swml_service.SWMLService.get_registered_tools: TS SWMLService directly exposes the SWAIG tool registry on the base class — Python folds these into AgentBase via the ToolMixin
 signalwire.core.swml_service.SWMLService.get_tool: TS SWMLService directly exposes the SWAIG tool registry on the base class — Python folds these into AgentBase via the ToolMixin
@@ -481,6 +484,8 @@ signalwire.core.swml_service.SWMLService.on_function_call: TS SWMLService direct
 signalwire.core.swml_service.SWMLService.register_additional_routes: TS SWMLService extension hook subclasses override to mount agent-specific routes (post_prompt, debug_events, etc) onto the inherited Hono app
 signalwire.core.swml_service.SWMLService.register_swaig_function: TS SWMLService directly exposes the SWAIG tool registry on the base class — Python folds these into AgentBase via the ToolMixin
 signalwire.core.swml_service.SWMLService.swaig_pre_dispatch: TS SWMLService extension hook — AgentBase overrides to validate session tokens and apply dynamic-config callbacks before dispatching SWAIG calls
+signalwire.core.swml_service.SWMLService.set_nullable_optional_parameters: TS SWMLService directly exposes the SWAIG tool registry on the base class — Python folds these into AgentBase via the ToolMixin
+signalwire.core.swml_service.SWMLService.set_tool_resend_dedupe: TS SWMLService directly exposes the SWAIG tool registry on the base class — Python folds these into AgentBase via the ToolMixin
 
 ## REST namespace additions
 
