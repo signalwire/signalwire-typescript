@@ -5,6 +5,9 @@
  * hangup, SMS and others). Every mutating method returns `this` for fluent chaining.
  */
 
+import { _pyStrip } from './PyCompat.js';
+import { _voiceChain, type VoiceChain } from './Voices.js';
+
 /**
  * A single SWAIG action object. Each action is keyed by its action name (for
  * example `hangup`, `say` or `SWML`) mapped to that action's payload. `connect()`,
@@ -383,12 +386,19 @@ export class FunctionResult {
    *
    * @param prompt - Instruction for the model to act on before the hold. A
    *   number here is taken as `timeout`, so `hold(120)` keeps working.
-   * @param timeout - Hold duration in seconds, clamped to 0-900 (default 300).
+   * @param timeout - Hold duration in seconds, clamped to 0-900 (default 300), or a
+   *   duration such as `'2m'`, `'1m30s'` or `'1:30'`, which the platform reads (and
+   *   limits) itself.
    * @param step - Step to move to when the call is taken off hold.
    * @param timeoutStep - Step to move to when the hold times out.
    * @returns This instance for chaining.
    */
-  hold(prompt?: string | number, timeout = 300, step?: string, timeoutStep?: string): this {
+  hold(
+    prompt?: string | number,
+    timeout: number | string = 300,
+    step?: string,
+    timeoutStep?: string,
+  ): this {
     let text: string | undefined;
     if (typeof prompt === 'number') {
       timeout = prompt;
@@ -399,7 +409,11 @@ export class FunctionResult {
       this.setToolResponse('status: on hold', text);
       this.postProcess = true;
     }
-    const clamped = Math.max(0, Math.min(timeout, 900));
+    // Clamp a number of seconds to the valid range; a duration string is the platform's to read
+    if (typeof timeout === 'string' && !_pyStrip(timeout)) {
+      throw new Error("timeout must be a number of seconds or a duration such as '2m'");
+    }
+    const clamped = typeof timeout === 'string' ? timeout : Math.max(0, Math.min(timeout, 900));
     if (step === undefined && timeoutStep === undefined) {
       return this.addAction('hold', clamped);
     }
@@ -483,15 +497,13 @@ export class FunctionResult {
    * the rest of the call. If the new voice cannot be opened, the platform falls
    * back to its fallback voice. The platform ignores an empty spec, so the SDK
    * refuses one.
-   * @param voice - Voice spec in `engine.voice:model` form.
+   * @param voice - Voice spec in `engine.voice:model` form, or a list of up to 8,
+   *   the first speaking and the rest its fallbacks, tried in order when it fails.
    * @returns This instance for chaining.
-   * @throws {Error} When `voice` is empty or only whitespace.
+   * @throws {Error} When `voice` is empty or only whitespace, or names more than 8.
    */
-  changeVoice(voice: string): this {
-    if (typeof voice !== 'string' || !voice.trim()) {
-      throw new Error('voice must be a non-empty string');
-    }
-    return this.addAction('change_voice', voice);
+  changeVoice(voice: VoiceChain): this {
+    return this.addAction('change_voice', _voiceChain(voice));
   }
 
   // ── Speech ──────────────────────────────────────────────────────────
@@ -518,20 +530,22 @@ export class FunctionResult {
 
   /**
    * Set the silence after detected speech that finalizes speech recognition.
-   * @param milliseconds - Timeout in milliseconds.
+   * @param milliseconds - Timeout in milliseconds, or a duration such as `'1.5s'`,
+   *   `'500ms'` or `'2m'`.
    * @returns This instance for chaining.
    */
-  setEndOfSpeechTimeout(milliseconds: number): this {
+  setEndOfSpeechTimeout(milliseconds: number | string): this {
     return this.addAction('end_of_speech_timeout', milliseconds);
   }
 
   /**
    * Set the time since the last speech detection event after which speech
    * recognition is finalized. Suits noisy environments.
-   * @param milliseconds - Timeout in milliseconds.
+   * @param milliseconds - Timeout in milliseconds, or a duration such as `'1.5s'`,
+   *   `'500ms'` or `'2m'`.
    * @returns This instance for chaining.
    */
-  setSpeechEventTimeout(milliseconds: number): this {
+  setSpeechEventTimeout(milliseconds: number | string): this {
     return this.addAction('speech_event_timeout', milliseconds);
   }
 
@@ -548,6 +562,69 @@ export class FunctionResult {
   }
 
   /**
+   * Set a mark that semantic gates judge the dialogue from (`semantic_gate_mark`).
+   *
+   * A gate with `since: name` judges the dialogue from the agent's first turn
+   * at or after the mark, at most its `history` entries. The mark is set as of
+   * the start of the result's action list, so a `say` anywhere in the same
+   * result is after it; setting it again moves it. Marks last for the call. It
+   * needs a platform release that has it. Releases before the whole-list rule
+   * set it as of the start of its own action object: set it before `say` there.
+   * @param name - 1 to 64 letters, digits or underscores.
+   * @returns This instance for chaining.
+   * @throws {Error} For a name the platform would refuse.
+   */
+  setSemanticGateMark(name: string): this {
+    if (typeof name !== 'string' || !/^[A-Za-z0-9_]{1,64}$/.test(name)) {
+      throw new Error(
+        `a mark name is 1 to 64 letters, digits or underscores, got ${JSON.stringify(name)}`,
+      );
+    }
+    return this.addAction('semantic_gate_mark', name);
+  }
+
+  /**
+   * Have the next spoken reply play whole, such as a read-back the caller
+   * should hear in full before answering.
+   *
+   * From the start of the next request until a reply that speaks has played,
+   * the caller's words neither cut the reply nor cancel its request: they're
+   * held and delivered after it. For semantic gates, an answer begun during
+   * the reply reads as cutting it at that point, as a barge would. Needs a
+   * platform release that has the action.
+   * @returns This instance for chaining.
+   */
+  noBargeNextResponse(): this {
+    return this.addAction('no_barge_next_response', true);
+  }
+
+  /**
+   * Set whether the model may call another function right after a function
+   * result, without answering in words first (`back_to_back_functions`).
+   *
+   * `'forever'`, the call's default, chains freely. `false` makes the model
+   * answer in words after a function result: the request after one goes out
+   * with `tool_choice: "none"`. `true`, while chaining is off, allows one more
+   * chain: the next request after a function result may call one, and then
+   * it's off again. `true` never lowers `'forever'`. The setting lasts for the
+   * call, one set by a gate's `on_fail` too: after a refused gate turns it
+   * off, a later result sets `'forever'` to turn it back on, or every later
+   * tool result needs words after it. Text pipeline only: a realtime model
+   * doesn't read it.
+   * @param value - `true`, `false` or `'forever'`. Default `true`.
+   * @returns This instance for chaining.
+   * @throws {Error} For any other value, which the platform ignores.
+   */
+  backToBackFunctions(value: boolean | 'forever' = true): this {
+    if (typeof value !== 'boolean' && value !== 'forever') {
+      throw new Error(
+        `back_to_back_functions takes true, false or "forever", got ${JSON.stringify(value)}`,
+      );
+    }
+    return this.addAction('back_to_back_functions', value);
+  }
+
+  /**
    * Set the semantic state the call's semantic gates judge, besides the
    * dialogue.
    *
@@ -558,6 +635,15 @@ export class FunctionResult {
    * It's the only global data copied into the decision model's state; a gate
    * question can still bring in other global data with a `${global_data.x}`
    * template.
+   *
+   * A change starts a proposal, the dialogue of a gate with `dialogue:
+   * 'proposal'`, as of the start of the result's action list, so a `say`
+   * anywhere in the same result, such as the read-back, is in it. Set the
+   * state before the `say` all the same: when the caller talks over a `say`,
+   * the platform skips the rest of the result's actions, so a state set after
+   * it could be lost. Platform releases before the whole-list rule also date a
+   * proposal from its own action object, which the same order covers.
+   * `Proposal` does this.
    * @param state - The semantic state.
    * @returns This instance for chaining.
    */
@@ -576,7 +662,9 @@ export class FunctionResult {
 
   /**
    * Set metadata (`set_meta_data`) scoped to the current function's
-   * `meta_data_token`. Functions sharing a token share the metadata.
+   * `meta_data_token`: each key given replaces the stored one. An agent's
+   * tools share one token, so they share metadata, unless a tool sets its own
+   * `meta_data_token`.
    * @param data - Metadata key-value pairs to set.
    * @returns This instance for chaining.
    */
@@ -664,6 +752,31 @@ export class FunctionResult {
   }
 
   /**
+   * Enter the current step again, so its text shows new global data.
+   *
+   * A step's text is expanded when the step is entered. Platform releases
+   * that re-expand it rewrite it in place before a request when a value it
+   * reads changes; on earlier releases, and with a realtime model, its
+   * `${global_data.*}` values are the ones from entry. There, after {@link updateGlobalData} changes one, return
+   * this with the current step's name, after the update in the same result,
+   * and the model gets the step's text again with the new values. Entering a step starts it over: its
+   * `history` mode applies again, so under `'hide'` the step's dialogue so far
+   * leaves the model's context too. The same action as {@link swmlChangeStep}.
+   * @param stepName - The name of the step the call is in.
+   * @returns This instance for chaining.
+   *
+   * @example
+   * ```ts
+   * new FunctionResult('Added the drink.')
+   *   .updateGlobalData({ order_total: '$14.50' })
+   *   .refreshStep('take_order');
+   * ```
+   */
+  refreshStep(stepName: string): this {
+    return this.swmlChangeStep(stepName);
+  }
+
+  /**
    * Move the conversation to another context (`change_context`). The context
    * must exist in the agent's contexts (see `defineContexts()`).
    * @param contextName - The name of the context to switch to.
@@ -720,11 +833,17 @@ export class FunctionResult {
   // ── Functions ───────────────────────────────────────────────────────
 
   /**
-   * Enable or disable SWAIG functions by name.
-   * @param toggles - Array of function name and active state pairs.
+   * Enable or disable SWAIG functions by name, from the next request on.
+   *
+   * A toggle reaches only the functions that share the calling function's
+   * `meta_data_token`, which an agent's tools do unless one sets its own; the
+   * platform ignores any other name.
+   *
+   * @param toggles - Array of function name and active state pairs; `active`
+   *   is `true`, `false`, or a number of calls the function stays on for.
    * @returns This instance for chaining.
    */
-  toggleFunctions(toggles: { function: string; active: boolean }[]): this {
+  toggleFunctions(toggles: { function: string; active: boolean | number }[]): this {
     return this.addAction('toggle_functions', toggles);
   }
 
@@ -741,6 +860,12 @@ export class FunctionResult {
   /**
    * Update AI settings at runtime (`settings`). The platform validates the
    * keys, such as `temperature`, `top-p` and `barge-confidence`.
+   *
+   * Each key named replaces its current value; every other setting keeps its
+   * value, the prompt's own included. A key the model doesn't take is ignored.
+   * A key can't be removed: to undo one, set it to the value you want, such as
+   * the model's default. Platform releases before the merge reset every key
+   * not named to the model's default.
    * @param settings - Key-value pairs of settings to update.
    * @returns This instance for chaining.
    */
@@ -1169,7 +1294,8 @@ export class FunctionResult {
 
   /**
    * Start a payment collection flow on the call. Emits an inline SWML document
-   * that sets `ai_response` and then runs the `pay` verb.
+   * that runs the `pay` verb and then sets `ai_response`, so its
+   * `${pay_result}` is the payment's status (`set` expands it when it runs).
    *
    * `timeout`, `max_attempts`, `min_postal_code_length`, `security_code` and
    * `postal_code` are sent as strings, as the platform reads them: its SWML
@@ -1205,6 +1331,11 @@ export class FunctionResult {
     validCardTypes?: string;
     parameters?: PaymentParameter[];
     prompts?: PaymentPrompt[];
+    /**
+     * What the AI is told once the payment is done, set as the SWML variable
+     * `ai_response` after the pay verb; `${pay_result}` in it is the payment's
+     * outcome.
+     */
     aiResponse?: string;
   }): this {
     const payParams: Record<string, unknown> = {
@@ -1213,8 +1344,7 @@ export class FunctionResult {
       payment_method: opts.paymentMethod ?? 'credit-card',
       // Checked as integers and a boolean, sent as strings: the platform's
       // validator requires strings for security_code and postal_code, and its
-      // pay request reads all five as strings (mod_infrastructure
-      // swml_schema.c, relay.c generate_pay_request).
+      // pay request reads all five as strings.
       timeout: String(swmlInt('timeout', opts.timeout ?? 5)),
       max_attempts: String(swmlInt('max_attempts', opts.maxAttempts ?? 1)),
       security_code: String(swmlBool('security_code', opts.securityCode ?? true)),
@@ -1244,7 +1374,7 @@ export class FunctionResult {
     return this.executeSwml({
       version: '1.0.0',
       sections: {
-        main: [{ set: { ai_response: aiResponse } }, { pay: payParams }],
+        main: [{ pay: payParams }, { set: { ai_response: aiResponse } }],
       },
     });
   }
@@ -1326,4 +1456,117 @@ export class FunctionResult {
   toJSON(): SwaigResultDict {
     return this.toDict();
   }
+}
+
+/**
+ * The tool result a handler that threw gets, `{function}` its name. A handler
+ * can fail after it did what it was asked, so the model must not report
+ * success or failure.
+ */
+export const TOOL_ERROR_RESULT =
+  '{function} failed before it finished, so whether it took effect is unknown.';
+/** The tool prompt that goes with {@link TOOL_ERROR_RESULT}. */
+export const TOOL_ERROR_PROMPT =
+  "Don't tell the user it worked or that it didn't. Tell them it couldn't be confirmed, and offer to check or try again.";
+/** The tool result for a handler that returned an empty object, `{function}` its name. */
+export const TOOL_NO_RESULT =
+  '{function} returned no result, so whether it took effect is unknown.';
+
+/**
+ * The result the model gets when `functionName`'s handler threw.
+ *
+ * The error itself is logged, not sent: its text can hold internals, and the
+ * model would read it as the outcome.
+ * @param functionName - The function's name.
+ * @returns The unknown-outcome result.
+ */
+export function toolErrorResult(functionName: string): FunctionResult {
+  return new FunctionResult(
+    undefined,
+    false,
+    TOOL_ERROR_RESULT.replace('{function}', functionName),
+    TOOL_ERROR_PROMPT,
+  );
+}
+
+/**
+ * Throw from a tool handler to decline the call with a known outcome.
+ *
+ * The model gets `toolResult`, what is true now (nothing was done, and why),
+ * and `toolPrompt`, what to do next, in place of a crash result that says the
+ * outcome is unknown. Use it for a precondition the handler checks itself: an
+ * item out of stock, an account that isn't found. A tool's and the agent's
+ * `onError` hooks don't see it.
+ *
+ * @example
+ * ```ts
+ * if (!stock.available(item)) {
+ *   throw new ToolRefusal(
+ *     `place_order was not run: ${item} is out of stock.`,
+ *     'Tell the caller, and offer the similar items in stock.',
+ *   );
+ * }
+ * ```
+ */
+export class ToolRefusal extends Error {
+  /** What is true now: nothing was done, and why. */
+  readonly toolResult: string;
+  /** What the model should do next, if anything. */
+  readonly toolPrompt?: string;
+
+  /**
+   * @param toolResult - What is true now: nothing was done, and why.
+   * @param toolPrompt - What the model should do next.
+   */
+  constructor(toolResult: string, toolPrompt?: string) {
+    super(toolResult);
+    this.name = 'ToolRefusal';
+    this.toolResult = toolResult;
+    this.toolPrompt = toolPrompt;
+  }
+
+  /**
+   * The FunctionResult the model gets.
+   * @returns The refusal's result.
+   */
+  result(): FunctionResult {
+    return new FunctionResult(undefined, false, this.toolResult, this.toolPrompt);
+  }
+}
+
+/**
+ * Shape what `functionName`'s handler returned into a result the model can
+ * read as it is, without claiming an outcome the handler didn't report.
+ *
+ * Nothing (`undefined` or `null`) keeps its long-standing "Function executed
+ * successfully". An object with a `response` or an `action` is a SWAIG result
+ * already. Any other object is the handler's data: the model gets it as JSON.
+ * An empty object says the outcome is unknown. Anything else is returned as it
+ * is.
+ * @param functionName - The function's name.
+ * @param result - What the handler returned.
+ * @returns The result.
+ */
+export function settleResult(functionName: string, result: unknown): unknown {
+  if (result === undefined || result === null) {
+    return new FunctionResult('Function executed successfully');
+  }
+  if (
+    typeof result === 'object' &&
+    !Array.isArray(result) &&
+    !(result instanceof FunctionResult) &&
+    !('response' in result) &&
+    !('action' in result)
+  ) {
+    if (Object.keys(result).length === 0) {
+      return { response: TOOL_NO_RESULT.replace('{function}', functionName) };
+    }
+    // A bigint (a database id, say) is given as its digits, not as a failure
+    return {
+      response: JSON.stringify(result, (_key, value: unknown) =>
+        typeof value === 'bigint' ? value.toString() : value,
+      ),
+    };
+  }
+  return result;
 }

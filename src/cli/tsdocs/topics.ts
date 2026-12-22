@@ -121,6 +121,14 @@ Per-call configuration: \`setDynamicConfigCallback()\` configures a copy of the
 agent for each request, from its query parameters, body and headers, for
 per-tenant prompts, voices and tools. Handlers for different calls interleave
 at every \`await\`: don't keep per-caller state on the shared agent instance.
+To turn a call away, build the agent with \`play\` and \`hangup\` post-answer
+verbs and no tools, and have the callback add the tools and call
+\`clearPostAnswerVerbs()\` only for a call it accepts.
+
+Call start and end: \`onCallStart()\` runs handlers before the AI's first
+turn, and their \`FunctionResult\` actions and text reach the call (OpenAI
+Realtime agents don't add the text);
+\`onCallEnd()\` runs handlers with the transcript when the call ends.
 `,
   docs: [
     ['docs/agent-guide.md', 'The main guide: prompts, tools, skills, contexts, serving'],
@@ -147,6 +155,9 @@ at every \`await\`: don't keep per-caller state on the shared agent instance.
     'AgentBase.setDynamicConfigCallback',
     'AgentBase.getApp',
     'AgentBase.onSummary',
+    'AgentBase.onCallStart',
+    'AgentBase.onCallEnd',
+    'AgentBase.addPerCallConfig',
   ],
   related: ['prompts', 'tools', 'contexts', 'skills', 'pgi', 'deploy'],
 };
@@ -248,11 +259,34 @@ agent.defineTool({
 - \`gates: [new SemanticGate(...)]\` adds semantic gates: yes/no questions a
   decision model answers about the call before the platform runs the tool.
   A platform release without semantic gates runs the tool ungated.
+- What the handler returns is the outcome the model reads. Throw
+  \`new ToolRefusal(toolResult, toolPrompt)\` to decline with an outcome you
+  know; any other error tells the model the outcome is unknown, not that it
+  failed. An object with neither a \`response\` nor an \`action\` reaches
+  the model as JSON.
+- \`vouched: true\` runs a tool only when the model says its arguments came
+  from the caller; \`needsConversation: true\` sends the conversation with each
+  request, for \`callerTurns(rawData)\`.
+- \`addToolMiddleware()\` runs code around every tool call; \`callNext()\`
+  returns a promise, so await it.
+- Answer within a few seconds: the caller hears nothing while a tool runs.
+  SignalWire waits up to 120 seconds for a tool's webhook, and sends the
+  request again after a timeout, a failed connection or a 5xx. The agent
+  answers such a retry with the first attempt's result while it keeps it (in
+  this process, for 10 minutes, up to 1,024 results), so the tool doesn't
+  run twice, but the caller still waits. With several replicas, a retry can
+  reach another one, so make tools that change things safe to run twice. Start long work without awaiting it,
+  return at once, and send the result into the call with
+  \`calling.aiMessage()\` on a \`RestClient\`.
 `,
   docs: [
     ['docs/swaig-reference.md', 'Every FunctionResult method and action'],
     ['docs/agent-guide.md', 'Defining tools, typed parameters, secure tools'],
     ['docs/pgi_agent_guide.md', 'What a tool may decide, and what code must enforce'],
+    [
+      'docs/conversation_patterns.md',
+      "Confirming a change, the caller's own words, honest outcomes, testing a call flow",
+    ],
   ],
   examples: [
     'examples/swaig-features.ts',
@@ -271,6 +305,9 @@ agent.defineTool({
     'FunctionResult.setPostProcess',
     'SwaigRequest',
     'SemanticGate',
+    'ToolRefusal',
+    'Proposal',
+    'CallSimulator',
   ],
   related: ['datamap', 'contexts', 'skills', 'security', 'pgi'],
 };
@@ -437,7 +474,13 @@ const PREFABS: Topic = {
   body: `Prefabs are \`AgentBase\` subclasses for common jobs. Configure one with its
 constructor options, or subclass it to change its prompt and tools.
 `,
-  docs: [['docs/prefabs-guide.md', 'Each prefab and its options']],
+  docs: [
+    ['docs/prefabs-guide.md', 'Each prefab and its options'],
+    [
+      'docs/operations.md',
+      "The front desk, the personal assistant and the task packs they're built from",
+    ],
+  ],
   examples: [
     'examples/prefab-info-gatherer.ts',
     'examples/dynamic-info-gatherer.ts',
@@ -889,6 +932,55 @@ implementation (\`examples/pgi/\`), and testing and review checklists.
   related: ['tools', 'contexts', 'security', 'testing'],
 };
 
+const OPERATIONS: Topic = {
+  name: 'operations',
+  title: 'Operations: an agent written as what it can do',
+  summary:
+    'Write the changes and lookups an agent offers; the SDK runs the read-back, yes, writes and record',
+  body: `\`@signalwire/sdk/operations\` (also the \`operations\` export of the package root)
+builds an agent from the operations it can do for a caller (cancel an order,
+move a booking), its lookups, and how it identifies the caller. Each operation
+is a class that extends \`Operation\`, with \`Field\` properties, a
+\`static description\` the model reads, and \`prepare(call, values)\`, which
+returns a \`Change\` or throws \`Need\` or \`Refuse\`. The SDK generates the
+tools, steps, gates and the call's record in \`global_data\`, and runs every
+change the same way: read back, one yes, the writes, the record.
+
+- \`ServiceAgent\` is the prefab; \`new Operations(opts).install(agent)\` puts the
+  same on any \`AgentBase\`.
+- \`identify({ anyOf, find })\` finds the caller's account before account data
+  is shared or changed.
+- \`offer(tools)\` adds tools the service didn't make, such as skills, to its
+  steps; \`phase()\` declares steps of your own.
+- \`CallSimulator\` tests one offline, record and steps included.
+- Nothing is assumed about the call: \`currency\` and \`Change.currency\` for
+  money (\`formatMoney\`), \`medium\` or the request's own for voice or chat, and
+  \`wording\` for every string it generates (\`DEFAULT_WORDING\`).
+- \`namespace\` names everything it generates, for two services on one agent.
+- Task packs add common operations against your backend: \`Appointments\`,
+  \`Messages\` and \`Payments\` (a card payment the model never hears).
+- \`Dialer\` places an outbound call only once consent, the callee's own
+  calling hours and your checks pass.
+- \`@signalwire/sdk/operations/infobot\` answers from a corpus
+  (\`InfoBotKnowledge\`) and carries a conversation between voice and chat
+  (\`Continuity\`).
+`,
+  docs: [
+    [
+      'docs/operations.md',
+      'Operations, the change lifecycle, identity, lookups, money, wording, namespaces, InfoBot and testing',
+    ],
+  ],
+  api: [
+    'operations',
+    'ServiceAgent',
+    'operations.Operations',
+    'operations.Operation',
+    'operations.Change',
+  ],
+  related: ['contexts', 'pgi', 'testing'],
+};
+
 /** Every topic, in the order the index lists them. */
 export const TOPICS: readonly Topic[] = [
   QUICKSTART,
@@ -899,6 +991,7 @@ export const TOPICS: readonly Topic[] = [
   CONTEXTS,
   SKILLS,
   PREFABS,
+  OPERATIONS,
   PGI,
   SWML,
   RELAY,
@@ -931,6 +1024,7 @@ export const TOPIC_GROUPS: readonly (readonly [string, readonly string[]])[] = [
       'contexts',
       'skills',
       'prefabs',
+      'operations',
       'pgi',
       'tutorials',
     ],
