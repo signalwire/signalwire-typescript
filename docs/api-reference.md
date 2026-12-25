@@ -979,6 +979,23 @@ Add a verb to phase 1.
 addPreAnswerVerb(verbName: string, config: Record<string, unknown> | unknown[] | string | number | boolean): this
 ```
 
+#### `setStatusCallback(statusUrl, statusEvents?)`
+
+Send the call's states to a URL, as `connect`'s status callback does for an outbound call. The agent's document starts with the `set_status_callback` verb, before its pre-answer verbs and the answer, so it can send `ringing` and `answered`. `addPreAnswerVerb('set_status_callback', ...)` takes the verb too.
+
+<!-- snippet: no-compile API signature / type reference, not runnable code -->
+```ts
+setStatusCallback(statusUrl: string | null, statusEvents?: readonly string[] | null): this
+```
+
+`statusUrl` is an http or https URL of printable ASCII, at most 8192 bytes, with a space or other character percent-encoded; a SWML variable (`${...}` or `%{...}`) may sit anywhere in it. The platform posts to it, so it must be reachable from the internet. `null` removes the callback. `statusEvents` takes `created`, `ringing`, `answered`, `ending` and `ended`, in any case, and an entry may hold a SWML variable that expands to one of them; omitted sends `ended` only, and an empty list none. It throws for a URL or a state the platform would refuse.
+
+It covers the states after it runs, so `created` never arrives, and `ringing` only for a call that rings before it's answered (a phone or SIP call, not an inbound WebRTC call answered at once). It lasts until the call ends, also across a SWML transfer, and adds to a dialed call's own callback. If the call is lost to a platform failure, `ended` may not arrive. A per-request copy keeps it.
+
+```ts
+agent.setStatusCallback('https://example.com/calls', ['ringing', 'answered', 'ended']);
+```
+
 #### `addAnswerVerb(config?)`
 
 Set the configuration of the phase 2 `answer` verb.

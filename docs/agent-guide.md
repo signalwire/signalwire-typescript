@@ -733,7 +733,7 @@ The SDK builds the SWML document's `main` section in five phases:
 
 | Phase | Method | Description |
 |-------|--------|-------------|
-| 1. Pre-answer | `addPreAnswerVerb(verb, config)` | Verbs that run before the call is answered. |
+| 1. Pre-answer | `addPreAnswerVerb(verb, config)` | Verbs that run before the call is answered. A status callback set with `setStatusCallback()` comes first. |
 | 2. Answer | `addAnswerVerb(config?)` | Configures the `answer` verb, which the SDK adds when `autoAnswer` is `true`. |
 | 3. Post-answer | `addPostAnswerVerb(verb, config)` | Verbs after the answer and before the AI, such as `play`. |
 | 4. AI | (automatic) | The `ai` verb, with the prompt, tools, hints, languages and parameters. |

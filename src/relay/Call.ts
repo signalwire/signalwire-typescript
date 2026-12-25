@@ -7,6 +7,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { getLogger } from '../Logger.js';
+import { _statusCallbackParams } from '../StatusCallback.js';
 import {
   Action,
   PlayAction,
@@ -536,6 +537,32 @@ export class Call {
    */
   async pass(): Promise<CallingPassResult> {
     return this._execute<CallingPassResult>('pass');
+  }
+
+  /**
+   * Send the call's states to a URL, as a dial's `status_url` does.
+   *
+   * It covers the states after it runs, so set it before answering to get
+   * ringing and answered; created never arrives, and ringing only for a call
+   * that rings before it's answered. It lasts until the call ends, and calling
+   * it again replaces the URL and the states. Like every method but
+   * {@link pass}, it takes control of an inbound call that no client controls
+   * yet.
+   *
+   * @param statusUrl - An http or https URL of printable ASCII, at most 8192
+   *   bytes. RELAY expands no SWML variables.
+   * @param statusEvents - The states to send, from created, ringing, answered,
+   *   ending and ended, in any case. Omitted sends ended only, and an empty
+   *   list none, turning off a callback set earlier.
+   * @returns The platform's response.
+   * @throws {Error} For a URL or a state the platform would refuse.
+   * @throws {RelayError} When the platform refuses it.
+   */
+  async setStatusCallback(
+    statusUrl: string,
+    statusEvents?: readonly string[] | null,
+  ): Promise<Record<string, unknown>> {
+    return this._execute('set_status_callback', _statusCallbackParams(statusUrl, statusEvents));
   }
 
   // ─── Audio Playback ──────────────────────────────────────────────
