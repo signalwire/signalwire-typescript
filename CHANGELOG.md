@@ -23,6 +23,12 @@ follows [Semantic Versioning](https://semver.org/).
   command sends what it's given: the platform answers 200 and reports a
   refusal later as a `calling.error` event.
 
+### Fixed
+
+- `PromptObjectModel.fromJson()` and `fromYaml()` throw "Each section must
+  be an object, got <type>" for a section that isn't an object; one after
+  the first threw a `TypeError` partway through.
+
 ## 3.18.2 (2026-12-11)
 
 ### Fixed
