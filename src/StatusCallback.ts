@@ -28,7 +28,7 @@ const VARIABLE = /[%$]\{[\s\S]*\}/;
  *   expanded, and a state's must expand to one state.
  * @throws {Error} For a URL or a state the platform would refuse.
  */
-export function _statusCallbackParams(
+export function statusCallbackParams(
   statusUrl: string,
   statusEvents?: readonly string[] | null,
   opts: { allowVariables?: boolean } = {},

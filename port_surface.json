@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "generated_from": "signalwire-typescript @ 499fdb020660ef94bee293f0eb8a3d58479ddb7c",
+  "generated_from": "signalwire-typescript @ 7f86d76c0332af538951fc8c6a4b85666dfe6a30",
   "typescript_version": "6.0.3",
   "modules": {
     "signalwire": {
@@ -265,6 +265,12 @@
         "render_topic",
         "render_topic_list",
         "version"
+      ]
+    },
+    "signalwire.core._status_callback": {
+      "classes": {},
+      "functions": [
+        "status_callback_params"
       ]
     },
     "signalwire.core.agent.prompt.manager": {

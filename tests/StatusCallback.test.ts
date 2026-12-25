@@ -4,7 +4,7 @@
  * 3.19.0 (tests/unit/core/test_status_callback.py).
  */
 import { AgentBase } from '../src/AgentBase.js';
-import { _statusCallbackParams } from '../src/StatusCallback.js';
+import { statusCallbackParams } from '../src/StatusCallback.js';
 import { Call } from '../src/relay/Call.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read loose SWML
@@ -14,12 +14,12 @@ const URL = 'https://example.com/calls';
 
 describe('the check', () => {
   it('takes states in any case, and none for ended only', () => {
-    expect(_statusCallbackParams(URL, ['Ringing', 'ANSWERED', 'ended'])).toEqual({
+    expect(statusCallbackParams(URL, ['Ringing', 'ANSWERED', 'ended'])).toEqual({
       status_url: URL,
       status_events: ['Ringing', 'ANSWERED', 'ended'],
     });
-    expect(_statusCallbackParams(URL)).toEqual({ status_url: URL });
-    expect(_statusCallbackParams(URL, [])).toEqual({ status_url: URL, status_events: [] });
+    expect(statusCallbackParams(URL)).toEqual({ status_url: URL });
+    expect(statusCallbackParams(URL, [])).toEqual({ status_url: URL, status_events: [] });
   });
 
   it.each([
@@ -30,39 +30,39 @@ describe('the check', () => {
     'https://example.com/' + 'a'.repeat(8192),
     '',
   ])('refuses the URL %j, as the platform would', (url) => {
-    expect(() => _statusCallbackParams(url)).toThrow(/status_url/);
+    expect(() => statusCallbackParams(url)).toThrow(/status_url/);
   });
 
   it.each([[['rang']], ['ended'], [[null]]])('refuses the states %j', (events) => {
-    expect(() => _statusCallbackParams(URL, events as never)).toThrow(/status_events/);
+    expect(() => statusCallbackParams(URL, events as never)).toThrow(/status_events/);
   });
 
   it('takes SWML variables anywhere in a value, in SWML only', () => {
-    expect(_statusCallbackParams('${call_url}', ['${event}'], { allowVariables: true })).toEqual({
+    expect(statusCallbackParams('${call_url}', ['${event}'], { allowVariables: true })).toEqual({
       status_url: '${call_url}',
       status_events: ['${event}'],
     });
-    expect(() => _statusCallbackParams(URL, ['${event}'])).toThrow();
-    expect(
-      _statusCallbackParams('%{vars.base}/calls', undefined, { allowVariables: true }),
-    ).toEqual({ status_url: '%{vars.base}/calls' });
+    expect(() => statusCallbackParams(URL, ['${event}'])).toThrow();
+    expect(statusCallbackParams('%{vars.base}/calls', undefined, { allowVariables: true })).toEqual(
+      { status_url: '%{vars.base}/calls' },
+    );
     for (const url of ['https://x/${id}', '${base}/cb']) {
-      expect(_statusCallbackParams(url, ['${a}x'], { allowVariables: true })).toEqual({
+      expect(statusCallbackParams(url, ['${a}x'], { allowVariables: true })).toEqual({
         status_url: url,
         status_events: ['${a}x'],
       });
     }
     // The whole list can't be a variable
     expect(() =>
-      _statusCallbackParams(URL, '%{vars.events}' as never, { allowVariables: true }),
+      statusCallbackParams(URL, '%{vars.events}' as never, { allowVariables: true }),
     ).toThrow(/status_events/);
   });
 
   it("names a bad value as Python's repr() does", () => {
-    expect(() => _statusCallbackParams('ftp://x')).toThrow(
+    expect(() => statusCallbackParams('ftp://x')).toThrow(
       "status_url must be http or https, got 'ftp://x'",
     );
-    expect(() => _statusCallbackParams(URL, ['rang'])).toThrow(
+    expect(() => statusCallbackParams(URL, ['rang'])).toThrow(
       "status_events takes created, ringing, answered, ending, ended, got 'rang'",
     );
   });

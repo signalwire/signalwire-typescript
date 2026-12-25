@@ -76,7 +76,7 @@ import type {
   DynamicConfigCallback,
 } from './types.js';
 import type { SwmlRequestData } from './PlatformContracts.js';
-import { _statusCallbackParams } from './StatusCallback.js';
+import { statusCallbackParams } from './StatusCallback.js';
 import {
   _voiceChain,
   _voicesByLanguage,
@@ -2146,7 +2146,7 @@ export class AgentBase extends SWMLService {
     this.statusCallback =
       statusUrl === null
         ? null
-        : _statusCallbackParams(statusUrl, statusEvents, { allowVariables: true });
+        : statusCallbackParams(statusUrl, statusEvents, { allowVariables: true });
     return this;
   }
 

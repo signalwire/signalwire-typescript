@@ -196,6 +196,7 @@ const TS_MODULE_ALIASES: Record<string, string> = {
   'src/ServerlessAdapter.ts': 'signalwire.core.mixins.serverless_mixin',
   'src/SessionManager.ts': 'signalwire.core.security.session_manager',
   'src/SslConfig.ts': 'signalwire.core.security_config',
+  'src/StatusCallback.ts': 'signalwire.core._status_callback',
   'src/SwaigFunction.ts': 'signalwire.core.swaig_function',
   'src/SemanticGate.ts': 'signalwire.core.semantic_gate',
   // The voice-agent toolkit (reference 3.8.0): its modules, one file each

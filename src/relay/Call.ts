@@ -7,7 +7,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { getLogger } from '../Logger.js';
-import { _statusCallbackParams } from '../StatusCallback.js';
+import { statusCallbackParams } from '../StatusCallback.js';
 import {
   Action,
   PlayAction,
@@ -565,7 +565,7 @@ export class Call {
   ): Promise<CallingSetStatusCallbackResult> {
     return this._execute<CallingSetStatusCallbackResult>(
       'set_status_callback',
-      _statusCallbackParams(statusUrl, statusEvents),
+      statusCallbackParams(statusUrl, statusEvents),
     );
   }
 

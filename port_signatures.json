@@ -2236,6 +2236,40 @@
         }
       }
     },
+    "signalwire.core._status_callback": {
+      "functions": {
+        "status_callback_params": {
+          "params": [
+            {
+              "name": "status_url",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "status_events",
+              "type": "optional<list<string>>",
+              "required": false,
+              "default": null
+            },
+            {
+              "name": "allow_variables",
+              "type": "optional<bool>",
+              "required": false,
+              "default": null,
+              "kind": "keyword"
+            },
+            {
+              "name": "kwargs",
+              "kind": "var_keyword",
+              "type": "any",
+              "required": false,
+              "default": {}
+            }
+          ],
+          "returns": "dict<string,any>"
+        }
+      }
+    },
     "signalwire.core.agent.prompt.manager": {
       "classes": {
         "PromptManager": {
