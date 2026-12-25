@@ -3287,6 +3287,26 @@
               ],
               "returns": "any"
             },
+            "set_status_callback": {
+              "params": [
+                {
+                  "name": "self",
+                  "kind": "self"
+                },
+                {
+                  "name": "status_url",
+                  "type": "optional<string>",
+                  "required": true
+                },
+                {
+                  "name": "status_events",
+                  "type": "optional<list<string>>",
+                  "required": false,
+                  "default": null
+                }
+              ],
+              "returns": "any"
+            },
             "set_web_hook_url": {
               "params": [
                 {
@@ -19306,6 +19326,26 @@
               ],
               "returns": "class:signalwire.relay.call.FaxAction"
             },
+            "set_status_callback": {
+              "params": [
+                {
+                  "name": "self",
+                  "kind": "self"
+                },
+                {
+                  "name": "status_url",
+                  "type": "string",
+                  "required": true
+                },
+                {
+                  "name": "status_events",
+                  "type": "optional<list<string>>",
+                  "required": false,
+                  "default": null
+                }
+              ],
+              "returns": "class:signalwire.relay.protocol_types_generated.CallingSetStatusCallbackResult"
+            },
             "state": {
               "params": [
                 {
@@ -25953,6 +25993,54 @@
                   "name": "control_id",
                   "type": "string",
                   "required": true,
+                  "kind": "keyword"
+                },
+                {
+                  "name": "extras",
+                  "type": "dict<string,any>",
+                  "required": false,
+                  "default": null,
+                  "kind": "keyword"
+                },
+                {
+                  "name": "request_options",
+                  "kind": "keyword",
+                  "type": "optional<class:signalwire.rest._request_options.RequestOptions>",
+                  "required": false,
+                  "default": null
+                },
+                {
+                  "name": "kwargs",
+                  "kind": "var_keyword",
+                  "type": "any",
+                  "required": false,
+                  "default": {}
+                }
+              ],
+              "returns": "class:signalwire.rest.namespaces.calling.types.generated.CallResponse"
+            },
+            "set_status_callback": {
+              "params": [
+                {
+                  "name": "self",
+                  "kind": "self"
+                },
+                {
+                  "name": "call_id",
+                  "type": "string",
+                  "required": true
+                },
+                {
+                  "name": "status_url",
+                  "type": "string",
+                  "required": true,
+                  "kind": "keyword"
+                },
+                {
+                  "name": "status_events",
+                  "type": "optional<list<string>>",
+                  "required": false,
+                  "default": null,
                   "kind": "keyword"
                 },
                 {
