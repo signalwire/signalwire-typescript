@@ -253,6 +253,16 @@ export class Section {
   }
 }
 
+/** The name Python gives a parsed JSON or YAML value's type, as its messages say it. */
+function pyTypeName(value: unknown): string {
+  if (value === null || value === undefined) return 'NoneType';
+  if (Array.isArray(value)) return 'list';
+  if (typeof value === 'string') return 'str';
+  if (typeof value === 'boolean') return 'bool';
+  if (typeof value === 'number') return Number.isInteger(value) ? 'int' : 'float';
+  return typeof value === 'object' ? 'dict' : typeof value;
+}
+
 /**
  * The Prompt Object Model — a structured, serializable representation of a
  * full prompt document. Direct port of Python's
@@ -551,7 +561,11 @@ export class PromptObjectModel {
     const pom = new PromptObjectModel();
 
     for (let i = 0; i < data.length; i++) {
-      const sec = data[i] as Record<string, unknown>;
+      const item: unknown = data[i];
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+        throw new Error(`Each section must be an object, got ${pyTypeName(item)}`);
+      }
+      const sec = item as Record<string, unknown>;
       if (i > 0 && !('title' in sec)) {
         sec['title'] = 'Untitled Section';
       }

@@ -841,4 +841,25 @@ export class Calling extends BaseResource {
       requestOptions,
     );
   }
+
+  async setStatusCallback(
+    callId: string,
+    status_url: string,
+    options?: { status_events?: string[]; extras?: Record<string, unknown> },
+    requestOptions?: RequestOptionsInit,
+  ): Promise<CallResponse> {
+    const params: Record<string, unknown> = {};
+    const _fields = {
+      status_url,
+      status_events: options?.status_events,
+    };
+    for (const [k, v] of Object.entries(_fields)) if (v !== undefined) params[k] = v;
+    if (options?.extras) Object.assign(params, options.extras);
+    return this._http.post<CallResponse>(
+      this._basePath,
+      { command: 'calling.set_status_callback', params, id: callId },
+      undefined,
+      requestOptions,
+    );
+  }
 }

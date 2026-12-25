@@ -55,6 +55,21 @@ describe('CallingNamespace', () => {
     });
   });
 
+  it('setStatusCallback sends calling.set_status_callback, unchecked (Python 3.19.0)', async () => {
+    const { calling, getRequests } = setup();
+    await calling.setStatusCallback('call-123', 'https://example.com/calls', {
+      status_events: ['ringing', 'answered'],
+    });
+    await calling.setStatusCallback('call-123', 'https://example.com/calls');
+    const [first, second] = getRequests();
+    expect(first!.body).toEqual({
+      command: 'calling.set_status_callback',
+      id: 'call-123',
+      params: { status_url: 'https://example.com/calls', status_events: ['ringing', 'answered'] },
+    });
+    expect(second!.body.params).toEqual({ status_url: 'https://example.com/calls' });
+  });
+
   it('play sends correct command', async () => {
     const { calling, getRequests } = setup();
     await calling.play('call-123', [{ url: 'http://example.com/audio.mp3' }]);

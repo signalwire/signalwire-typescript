@@ -76,6 +76,7 @@ import type {
   DynamicConfigCallback,
 } from './types.js';
 import type { SwmlRequestData } from './PlatformContracts.js';
+import { statusCallbackParams } from './StatusCallback.js';
 import {
   _voiceChain,
   _voicesByLanguage,
@@ -381,6 +382,8 @@ export class AgentBase extends SWMLService {
 
   // Call flow verbs
   private preAnswerVerbs: [string, unknown][] = [];
+  // set_status_callback's params, emitted before every other verb
+  private statusCallback: { status_url: string; status_events?: string[] } | null = null;
   private answerConfig: Record<string, unknown> = {};
   private postAnswerVerbs: [string, unknown][] = [];
   private postAiVerbs: [string, unknown][] = [];
@@ -2117,6 +2120,37 @@ export class AgentBase extends SWMLService {
   }
 
   /**
+   * Send the call's states to a URL, as `connect`'s `status_url` does for an
+   * outbound call. The agent's document starts with the `set_status_callback`
+   * verb, before its pre-answer verbs and the answer, so it can send ringing
+   * and answered.
+   *
+   * It covers the states after it runs, so created never arrives, and ringing
+   * only for a call that rings before it's answered (a phone or SIP call; not
+   * an inbound WebRTC call answered at once). It lasts until the call ends,
+   * also across a SWML transfer. If the call is lost to a platform failure,
+   * ended may not arrive. It adds to a dialed call's own callback, which it
+   * doesn't change.
+   *
+   * @param statusUrl - An http or https URL of printable ASCII, at most 8192
+   *   bytes; a SWML variable (`${...}` or `%{...}`) may sit anywhere in it.
+   *   Null removes the callback.
+   * @param statusEvents - The states to send, from created, ringing,
+   *   answered, ending and ended, in any case; an entry may hold a SWML
+   *   variable that expands to one of them. Omitted sends ended only, and an
+   *   empty list none.
+   * @returns This agent instance for chaining.
+   * @throws {Error} For a URL or a state the platform would refuse.
+   */
+  setStatusCallback(statusUrl: string | null, statusEvents?: readonly string[] | null): this {
+    this.statusCallback =
+      statusUrl === null
+        ? null
+        : statusCallbackParams(statusUrl, statusEvents, { allowVariables: true });
+    return this;
+  }
+
+  /**
    * Configure the answer verb (phase 2) with optional settings.
    * @param config - Optional answer verb configuration.
    * @returns This agent instance for chaining.
@@ -3504,6 +3538,10 @@ export class AgentBase extends SWMLService {
     }
 
     // ── PHASE 1: Pre-answer verbs ──
+    // The status callback first, so it sends ringing and answered
+    if (this.statusCallback !== null) {
+      this.swmlBuilder.addVerb('set_status_callback', this.statusCallback);
+    }
     for (const [verb, config] of this.preAnswerVerbs) {
       this.swmlBuilder.addVerb(verb, config);
     }
@@ -3687,6 +3725,7 @@ export class AgentBase extends SWMLService {
     copy.postPromptLlmParams = clone(this.postPromptLlmParams);
     copy.internalFillers = clone(this.internalFillers);
     copy.preAnswerVerbs = clone(this.preAnswerVerbs);
+    copy.statusCallback = clone(this.statusCallback);
     copy.answerConfig = clone(this.answerConfig);
     copy.postAnswerVerbs = clone(this.postAnswerVerbs);
     copy.postAiVerbs = clone(this.postAiVerbs);

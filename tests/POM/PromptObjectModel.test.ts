@@ -522,3 +522,28 @@ describe('AgentBase.pom getter', () => {
     expect(agent.pom).toBeNull();
   });
 });
+
+describe('a section that is not an object (Python 3.19.0)', () => {
+  it.each([
+    ['"text"', 'str'],
+    ['3', 'int'],
+    ['1.5', 'float'],
+    ['true', 'bool'],
+    ['null', 'NoneType'],
+    ['[1]', 'list'],
+  ])('refuses %s after the first section, naming its type', (section, type) => {
+    const json = `[{"title": "One", "body": "b"}, ${section}]`;
+    expect(() => PromptObjectModel.fromJson(json)).toThrow(
+      `Each section must be an object, got ${type}`,
+    );
+    expect(() => PromptObjectModel.fromYaml(JSON.parse(json))).toThrow(
+      `Each section must be an object, got ${type}`,
+    );
+  });
+
+  it('refuses one in first place too', () => {
+    expect(() => PromptObjectModel.fromJson('["text"]')).toThrow(
+      'Each section must be an object, got str',
+    );
+  });
+});

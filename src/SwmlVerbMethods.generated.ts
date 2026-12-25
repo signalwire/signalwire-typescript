@@ -105,6 +105,12 @@ declare module './SwmlBuilder.js' {
       params?: Record<string, unknown>; /** Reserved for future runtime sub-actions. */
       action?: unknown;
     }): this;
+    /** Add the set_status_callback verb to the document. */
+    set_status_callback(config: {
+      /** Where the call's states are posted: an http or https URL of printable ASCII, at most 8192 bytes, with a space or other character percent-encoded. */
+      status_url: string; /** The states to post, from created, ringing, answered, ending and ended, in any case; an entry may be a variable that expands to one of them. Left out, ended only; an empty list, none. */
+      status_events?: string[];
+    }): this;
     /** Start live translation of the call. The translation will be sent to the specified webhook URL. */
     live_translate(config: {
       /** The action to perform during live translation. */

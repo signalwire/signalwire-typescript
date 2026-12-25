@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "generated_from": "signalwire-typescript @ 27b5dd24fdf1229f84d0d90dcc55ffef4701d05d",
+  "generated_from": "signalwire-typescript @ 7f86d76c0332af538951fc8c6a4b85666dfe6a30",
   "typescript_version": "6.0.3",
   "modules": {
     "signalwire": {
@@ -267,6 +267,12 @@
         "version"
       ]
     },
+    "signalwire.core._status_callback": {
+      "classes": {},
+      "functions": [
+        "status_callback_params"
+      ]
+    },
     "signalwire.core.agent.prompt.manager": {
       "classes": {
         "PromptManager": [
@@ -361,6 +367,7 @@
           "replace_global_data",
           "run_serverless",
           "set_post_prompt_url",
+          "set_status_callback",
           "set_web_hook_url",
           "signing_key",
           "skill_manager",
@@ -1502,6 +1509,7 @@
         "UnsetGlobalDataAction": [],
         "UnsetMetaDataAction": [],
         "UserInputAction": [],
+        "SetStatusCallback": [],
         "AiSidecar": [],
         "RingbackConfig": [],
         "ConnectConfig": [
@@ -1521,6 +1529,7 @@
         "AiSidecarConfig": [
           "SWAIG"
         ],
+        "SetStatusCallbackConfig": [],
         "LiveTranslateConfig": [
           "action"
         ],
@@ -2248,6 +2257,7 @@
           "segment_id",
           "send_digits",
           "send_fax",
+          "set_status_callback",
           "state",
           "stream",
           "tag",
@@ -2589,6 +2599,7 @@
         "CallingSendDigitsParams": [],
         "CallingSendFaxParams": [],
         "CallingSendFaxStopParams": [],
+        "CallingSetStatusCallbackParams": [],
         "CallingStreamParams": [],
         "CallingStreamStopParams": [],
         "CallingTapParams": [],
@@ -2652,6 +2663,7 @@
         "CallingSendDigitsResult": [],
         "CallingSendFaxResult": [],
         "CallingSendFaxStopResult": [],
+        "CallingSetStatusCallbackResult": [],
         "CallingStreamResult": [],
         "CallingStreamStopResult": [],
         "CallingTapResult": [],
@@ -2828,6 +2840,7 @@
           "record_stop",
           "refer",
           "send_fax_stop",
+          "set_status_callback",
           "stream",
           "stream_stop",
           "tap",
@@ -2906,6 +2919,7 @@
         "CallReferRequest": [],
         "CallResponse": [],
         "CallResponseStatus": [],
+        "CallSetStatusCallbackRequest": [],
         "CallStatus": [],
         "CallTransferRequest": [],
         "CallUnholdRequest": [],

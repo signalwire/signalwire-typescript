@@ -164,6 +164,15 @@ Decline control of the inbound call and return it to routing, in place of answer
 await call.pass();
 ```
 
+### `setStatusCallback(statusUrl, statusEvents?)`
+
+Send the call's states to a URL, as a dial's status URL does. It covers the states after it runs, so set it before answering to get `ringing` and `answered`; `created` never arrives. `statusEvents` takes `created`, `ringing`, `answered`, `ending` and `ended`, in any case: omitted sends `ended` only, and an empty list none, turning off a callback set earlier. It lasts until the call ends, and calling it again replaces the URL and the states. RELAY expands no SWML variables. A URL or a state the platform would refuse throws before anything is sent. Like every method but `pass()`, it takes control of an inbound call that no client controls yet.
+
+```typescript
+await call.setStatusCallback('https://example.com/calls', ['ringing', 'answered', 'ended']);
+await call.answer();
+```
+
 ## Audio Playback
 
 ### `play(media, options?): Promise<PlayAction>`

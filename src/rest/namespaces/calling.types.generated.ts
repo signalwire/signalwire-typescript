@@ -808,7 +808,8 @@ export type CallRequest =
   | CallAIStopRequest
   | CallSendFaxStopRequest
   | CallReceiveFaxStopRequest
-  | CallReferRequest;
+  | CallReferRequest
+  | CallSetStatusCallbackRequest;
 
 export interface CallDisconnectRequest {
   /** The unique identifying ID of an existing call. */
@@ -1289,6 +1290,20 @@ export type CallResponseStatus =
   | 'failed'
   | 'canceled'
   | 'completed';
+
+export interface CallSetStatusCallbackRequest {
+  /** The unique identifying ID of an existing call. */
+  id: uuid;
+  /** The `calling.set_status_callback` command sends the call's states to a URL, from now until the call ends, also across a transfer. It doesn't answer the call. Setting it again replaces the URL and the states. */
+  command: 'calling.set_status_callback';
+  /** An object of parameters that will be utilized by the active command. */
+  params: {
+    /** Where the call's states are posted: an http or https URL of printable ASCII, at most 8192 bytes, with a space or other character percent-encoded. */
+    status_url: string;
+    /** The states to post, from created, ringing, answered, ending and ended, in any case. Left out, ended only; an empty list, none. The names aren't checked when the command is accepted: one the call refuses comes back later as a calling.error event. */
+    status_events?: string[];
+  };
+}
 
 export type CallStatus = 'created' | 'ringing' | 'answered' | 'ended';
 

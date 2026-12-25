@@ -87,6 +87,7 @@ const TS_MODULE_ALIASES: Record<string, string> = {
   'src/ServerlessAdapter.ts': 'signalwire.core.mixins.serverless_mixin',
   'src/SessionManager.ts': 'signalwire.core.security.session_manager',
   'src/SslConfig.ts': 'signalwire.core.security_config',
+  'src/StatusCallback.ts': 'signalwire.core._status_callback',
   'src/SwaigFunction.ts': 'signalwire.core.swaig_function',
   'src/SemanticGate.ts': 'signalwire.core.semantic_gate',
   // The voice-agent toolkit (reference 3.8.0): its modules, one file each
@@ -585,6 +586,12 @@ interface OptionsUnfoldSpec {
   open?: boolean;
 }
 const OPTIONS_UNFOLD_SPEC: Record<string, OptionsUnfoldSpec> = {
+  // status_callback_params(status_url, status_events=None, *, allow_variables=False)
+  'signalwire.core._status_callback.status_callback_params': {
+    param: 'opts',
+    members: ['allowVariables'],
+    positional: 0,
+  },
   'signalwire.operations.agent.ServiceAgent.__init__': {
     param: 'opts',
     // The agent's and Operations' options, passed on as the reference's **kwargs
