@@ -13,12 +13,15 @@ follows [Semantic Versioning](https://semver.org/).
   document starts with the `set_status_callback` verb, before the answer, so
   it can send `ringing` and `answered`. `addPreAnswerVerb()` takes the verb
   too, and the bundled schema has it.
-- RELAY's `Call.setStatusCallback(statusUrl, statusEvents)` does the same for
-  a call you control.
+- RELAY's `Call.setStatusCallback(statusUrl, statusEvents)` and REST's
+  `client.calling.setStatusCallback(callId, status_url, { status_events })`
+  do the same for a call you control.
 - The agent setter and the RELAY method check the URL (http or https,
   printable ASCII, at most 8192 bytes) and the states (any case) as the
   platform does, and throw for a mistake. In the agent's SWML a variable may
-  sit anywhere in the URL or in one state; RELAY expands none.
+  sit anywhere in the URL or in one state; RELAY expands none. The REST
+  command sends what it's given: the platform answers 200 and reports a
+  refusal later as a `calling.error` event.
 
 ## 3.18.2 (2026-12-11)
 

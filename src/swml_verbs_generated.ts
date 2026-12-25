@@ -27,6 +27,7 @@ export type SWMLMethod =
   | Label
   | LiveTranscribe
   | AiSidecar
+  | SetStatusCallback
   | LiveTranslate
   | Hangup
   | JoinRoom
@@ -2868,6 +2869,18 @@ export interface UserInputAction {
   [key: string]: unknown;
 }
 
+/** Send the call's states to a URL, from now until the call ends, also across a transfer. It doesn't answer the call; to get ringing and answered, put it before answer. */
+export interface SetStatusCallback {
+  set_status_callback?: {
+    /** Where the call's states are posted: an http or https URL of printable ASCII, at most 8192 bytes, with a space or other character percent-encoded. */
+    status_url: string;
+    /** The states to post, from created, ringing, answered, ending and ended, in any case; an entry may be a variable that expands to one of them. Left out, ended only; an empty list, none. */
+    status_events?: string[];
+    [key: string]: Record<string, unknown> | string | string[] | undefined;
+  };
+  [key: string]: unknown;
+}
+
 export interface AiSidecar {
   /** Start ai_sidecar mode — live_transcribe with an LLM/SWAIG/MCP loop on top. */
   ai_sidecar?: {
@@ -3034,6 +3047,15 @@ export interface AiSidecarConfig {
   params?: Record<string, unknown>;
   /** Reserved for future runtime sub-actions. */
   action?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+/** Add the set_status_callback verb. */
+export interface SetStatusCallbackConfig {
+  /** Where the call's states are posted: an http or https URL of printable ASCII, at most 8192 bytes, with a space or other character percent-encoded. */
+  status_url?: string;
+  /** The states to post, from created, ringing, answered, ending and ended, in any case; an entry may be a variable that expands to one of them. Left out, ended only; an empty list, none. */
+  status_events?: string[];
   [key: string]: unknown;
 }
 

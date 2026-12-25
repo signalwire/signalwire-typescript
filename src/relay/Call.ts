@@ -68,6 +68,7 @@ import type {
   CallingLiveTranscribeResult,
   CallingLiveTranslateResult,
   CallingPassResult,
+  CallingSetStatusCallbackResult,
   CallingQueueEnterResult,
   CallingQueueLeaveResult,
   CallingReferResult,
@@ -561,8 +562,11 @@ export class Call {
   async setStatusCallback(
     statusUrl: string,
     statusEvents?: readonly string[] | null,
-  ): Promise<Record<string, unknown>> {
-    return this._execute('set_status_callback', _statusCallbackParams(statusUrl, statusEvents));
+  ): Promise<CallingSetStatusCallbackResult> {
+    return this._execute<CallingSetStatusCallbackResult>(
+      'set_status_callback',
+      _statusCallbackParams(statusUrl, statusEvents),
+    );
   }
 
   // ─── Audio Playback ──────────────────────────────────────────────

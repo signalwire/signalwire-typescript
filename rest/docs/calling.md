@@ -75,6 +75,17 @@ await client.calling.transfer(callId, 'sip:agent@example.com');
 await client.calling.disconnect(callId);
 ```
 
+### `setStatusCallback(callId, status_url, options?)`
+
+`setStatusCallback` sends the call's states to a URL, as a dial's `status_url` does. `status_events` takes `created`, `ringing`, `answered`, `ending` and `ended`, in any case; omitted sends `ended` only, and an empty list none, turning off a callback set earlier. It covers the states after the command, and calling it again replaces the URL and the states. The request isn't checked here or by the API: a URL or a state the call refuses still gets a 200 with the call, and the refusal arrives as a `calling.error` event.
+
+<!-- snippet: no-run sends a live REST command -->
+```typescript
+await client.calling.setStatusCallback(callId, 'https://example.com/calls', {
+  status_events: ['answered', 'ended'],
+});
+```
+
 ## Audio Playback
 
 These methods play media into a call and control the playback.
@@ -279,6 +290,7 @@ The table lists all 37 methods, with the wire `command` value each one sends:
 | `end(callId, options?)` | `calling.end` | Yes |
 | `transfer(callId, dest, options?)` | `calling.transfer` | Yes |
 | `disconnect(callId, options?)` | `calling.disconnect` | Yes |
+| `setStatusCallback(callId, status_url, options?)` | `calling.set_status_callback` | Yes |
 | `play(callId, play, options?)` | `calling.play` | Yes |
 | `playPause(callId, control_id, options?)` | `calling.play.pause` | Yes |
 | `playResume(callId, control_id, options?)` | `calling.play.resume` | Yes |

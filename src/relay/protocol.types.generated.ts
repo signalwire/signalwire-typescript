@@ -585,6 +585,16 @@ export interface CallingSendFaxStopParams {
   [key: string]: unknown;
 }
 
+/** Wire schema for the JSON payload of `calling.set_status_callback` (params). It sends the call's states to a URL for the rest of the call, also across a transfer; setting it again replaces the URL and the states. */
+export interface CallingSetStatusCallbackParams {
+  call_id: string;
+  node_id: string;
+  /** The states to post, from created, ringing, answered, ending and ended, in any case. Left out, ended only; an empty list, none. */
+  status_events?: string[];
+  /** Where the call's states are posted: an http or https URL of printable ASCII, at most 8192 bytes, with a space or other character percent-encoded. */
+  status_url: string;
+}
+
 /** Wire schema for the JSON payload of `calling.stream` (params). */
 export interface CallingStreamParams {
   async?: boolean | null;
@@ -1192,6 +1202,14 @@ export interface CallingSendFaxStopResult {
   code: string;
   control_id?: string;
   data?: Record<string, unknown>;
+  message?: string;
+  [key: string]: unknown;
+}
+
+/** Wire schema for the JSON payload of `calling.set_status_callback` (result). Code "200" with the message "Status callback set", or code "400" with the field it refused ("status_url error" or "status_events error"). */
+export interface CallingSetStatusCallbackResult {
+  call_id?: string;
+  code: string;
   message?: string;
   [key: string]: unknown;
 }
