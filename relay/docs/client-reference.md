@@ -222,7 +222,7 @@ The client manages its WebSocket connection in these ways:
 
 The client calls each inbound call handler without awaiting it, so handlers for different calls run concurrently on Node's event loop. Synchronous or CPU-bound work in a handler blocks every other call until it finishes.
 
-The `maxActiveCalls` option (default 1000) caps the calls one client tracks, inbound and dialed. When the cap is reached, the client logs an error and ignores new inbound calls; your handler doesn't run for them. The client stops tracking a call when it reaches `ended`.
+The `maxActiveCalls` option (default 1000) caps the calls one client tracks, inbound and dialed. When the cap is reached, the client logs an error and ignores new inbound calls; your handler doesn't run for them. The client stops tracking a call when it reaches `ended`, or when `pass()` returns it to routing. If the platform answers a command with 404 or 410 because the call is gone, and no `ended` event arrives within 5 seconds, the client ends the call itself; that `ended` event has no `end_reason`.
 
 `RELAY_MAX_CONNECTIONS` (default 1) limits how many connected `RelayClient` instances one process may have. The SDK reads it once, when its module loads, so set it in the environment before your program starts.
 
