@@ -1201,21 +1201,42 @@ export class RelayClient {
     if (callId) {
       const call = this._calls.get(callId);
       if (call) {
-        await call._dispatchEvent(payload);
+        // The state is set synchronously; untrack before awaiting the listeners,
+        // or one that never settles would keep the call tracked.
+        const dispatched = call._dispatchEvent(payload);
         if (call.state === 'ended') {
-          this._calls.delete(callId);
+          this._untrackCall(call);
         }
+        await dispatched;
       }
     }
   }
 
+  /** @internal Stop tracking a call, unless a newer offer has replaced it. */
+  _untrackCall(call: Call): void {
+    if (this._calls.get(call.callId) === call) {
+      this._calls.delete(call.callId);
+    }
+  }
+
   private _handleInboundCall(payload: WirePayload): void {
-    if (this._calls.size >= this._maxActiveCalls) {
+    const params = (payload.params ?? {}) as Record<string, unknown>;
+    const callId = (params.call_id ?? '') as string;
+
+    // The platform repeats an offer until a client takes the call. Replacing
+    // the live Call would orphan the one the application holds. A passed call
+    // is different: a repeat is a new offer.
+    const existing = this._calls.get(callId);
+    if (existing && !existing._passed) {
+      logger.debug(`Ignoring redelivered ${EVENT_CALL_RECEIVE} for tracked call ${callId}`);
+      return;
+    }
+
+    // After the check above: a redelivery at the limit is not a dropped call.
+    if (!existing && this._calls.size >= this._maxActiveCalls) {
       logger.error(`Max active calls (${this._maxActiveCalls}) reached, dropping inbound call`);
       return;
     }
-    const params = (payload.params ?? {}) as Record<string, unknown>;
-    const callId = (params.call_id ?? '') as string;
 
     const call = new Call(
       this,

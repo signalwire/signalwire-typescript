@@ -24,6 +24,7 @@ import {
 } from './Action.js';
 import { createDeferred, type Deferred } from './Deferred.js';
 import {
+  CALL_GONE_GRACE,
   CALL_STATE_CREATED,
   CALL_STATE_RINGING,
   CALL_STATE_ANSWERED,
@@ -97,6 +98,8 @@ const logger = getLogger('relay_call');
 /** Interface the Call needs from RelayClient (avoids circular import). */
 export interface RelayClientLike {
   execute(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** @internal Stop tracking a call that will get no further events. */
+  _untrackCall?(call: Call): void;
 }
 
 /**
@@ -154,6 +157,7 @@ export class Call {
   /** @internal */ readonly _listeners: Map<string, EventHandler[]> = new Map();
   /** @internal */ readonly _actions: Map<string, Action> = new Map();
   /** @internal */ readonly _ended: Deferred<RelayEvent>;
+  /** @internal Set once `pass()` is sent: the platform may offer the call again. */ _passed = false;
 
   constructor(
     client: RelayClientLike,
@@ -232,10 +236,34 @@ export class Call {
         logger.warn(
           `Call ${this.callId} gone during ${method} (code=${String(code)}): ${String(err)}`,
         );
+        // A sub-command (`play.stop`, `record.pause`, ...) also gets a 404 when
+        // only its action is gone; the message is all that tells the two apart.
+        const serverMessage = (err as { serverMessage?: unknown }).serverMessage;
+        if (code === 410 || !method.includes('.') || serverMessage === 'Call not found') {
+          this._endAfterGrace();
+        }
         return {} as R;
       }
       throw err;
     }
+  }
+
+  /**
+   * End a call the platform no longer has. Its `ended` event may never come
+   * (missed during a disconnect, say), which would leave `waitForEnded()`
+   * pending and the call tracked forever.
+   */
+  private _endAfterGrace(): void {
+    const timer = setTimeout(() => {
+      if (this.isTerminal) return;
+      logger.warn(`Call ${this.callId} is gone and no ended event arrived, ending it`);
+      this._client._untrackCall?.(this);
+      void this._dispatchEvent({
+        event_type: EVENT_CALL_STATE,
+        params: { call_id: this.callId, node_id: this.nodeId, call_state: CALL_STATE_ENDED },
+      });
+    }, CALL_GONE_GRACE);
+    timer.unref();
   }
 
   // ─── Event Plumbing ──────────────────────────────────────────────
@@ -537,7 +565,16 @@ export class Call {
    * @throws {RelayError} When the pass command is rejected.
    */
   async pass(): Promise<CallingPassResult> {
-    return this._execute<CallingPassResult>('pass');
+    // Set before sending: the new offer can arrive ahead of this response.
+    this._passed = true;
+    try {
+      const result = await this._execute<CallingPassResult>('pass');
+      this._client._untrackCall?.(this);
+      return result;
+    } catch (err) {
+      this._passed = false;
+      throw err;
+    }
   }
 
   /**

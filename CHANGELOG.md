@@ -3,6 +3,20 @@
 All notable changes to `@signalwire/sdk` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- RELAY calls no longer hold a `maxActiveCalls` slot forever in these cases:
+  - The platform answers a command with 404 or 410 because the call is gone,
+    and its `ended` event never arrives. After 5 seconds the client ends the
+    call itself, so `waitForEnded()` resolves. That event has no `end_reason`.
+  - The application passes the call with `pass()`.
+  - A `calling.call.state` listener never settles.
+- A redelivered `calling.call.receive` no longer replaces the live `Call` or
+  runs the `onCall` handler again. A call offered again after `pass()` still
+  reaches the handler.
+
 ## 3.19.0 (2026-12-24)
 
 ### Added

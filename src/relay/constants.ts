@@ -128,5 +128,9 @@ export const SERVER_PING_TIMEOUT = 15_000; // 15s
 export const REQUEST_TIMEOUT = 30_000; // 30s
 export const EXECUTE_QUEUE_MAX = 500;
 
+// How long a call the platform reports gone (404/410) waits for its real
+// `ended` event, which carries the end reason, before the SDK ends it itself
+export const CALL_GONE_GRACE = 5_000; // 5s
+
 // Default host
 export const DEFAULT_RELAY_HOST = 'relay.signalwire.com';
