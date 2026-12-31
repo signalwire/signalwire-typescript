@@ -332,3 +332,28 @@ describe("whitespace as Python's strip() counts it (found in review)", () => {
     ).toEqual(['\ufeff']);
   });
 });
+
+describe('a summary that is JSON but not an object (Python 3.19.2)', () => {
+  it.each(['["a", "b"]', 'true', '1.0', '[1, 2.50]', '-0', '1e3'])(
+    'keeps a list, number or boolean as the text the model wrote: %s',
+    (raw) => {
+      expect(parsePostPromptData({ raw })).toEqual({ summary: raw });
+    },
+  );
+
+  it('strips the fence from that text', () => {
+    expect(parsePostPromptData({ raw: '```json\n["a"]\n```' })).toEqual({ summary: '["a"]' });
+    expect(parsePostPromptData({ raw: '```json\n1.0\n```' })).toEqual({ summary: '1.0' });
+  });
+
+  it('gives a JSON string as its value, unquoted', () => {
+    expect(parsePostPromptData({ raw: '"a refund"' })).toEqual({ summary: 'a refund' });
+    expect(parsePostPromptData({ raw: '""' })).toEqual({ summary: '' });
+  });
+
+  it('treats JSON null as no summary', () => {
+    expect(parsePostPromptData({ raw: 'null' })).toEqual({});
+    expect(parsePostPromptData({ raw: '```json\nnull\n```' })).toEqual({});
+    expect(normalizePostPrompt({ post_prompt_data: { raw: 'null' } }).summary).toEqual({});
+  });
+});

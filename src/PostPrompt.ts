@@ -64,6 +64,9 @@ export class NormalizedPostPrompt {
    * The parsed `post_prompt_data`, with whatever keys the post-prompt asked
    * for; `{}` when there was none or it couldn't be parsed. A model that
    * answered in prose instead of JSON yields `{ summary: '<the prose>' }`.
+   * JSON that isn't an object yields `{ summary: ... }` too: a string's
+   * value, or the text as written for a list, number or boolean; `null`
+   * yields `{}`.
    */
   readonly summary: Record<string, unknown> = {};
   /** User and assistant turns only, with tool calls and the chat engine's summary echo removed. */
@@ -151,9 +154,10 @@ export function parsePostPromptData(data: unknown): Record<string, unknown> {
     return { summary: unfenced };
   }
   if (isPlainObject(loaded)) return loaded;
-  // A JSON string is the summary itself; any other value (a list, a number)
-  // is kept as its JSON text rather than lost to String()'s "[object Object]".
-  return { summary: typeof loaded === 'string' ? loaded : JSON.stringify(loaded) };
+  if (loaded === null) return {};
+  if (typeof loaded === 'string') return { summary: loaded };
+  // A list, number or boolean: the text the model wrote, not a re-rendering.
+  return { summary: unfenced };
 }
 
 /**
