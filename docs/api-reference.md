@@ -3197,7 +3197,7 @@ import {
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `normalizePostPrompt` | `(body: unknown): NormalizedPostPrompt` | Normalize a whole post-prompt body. The result is frozen. |
-| `parsePostPromptData` | `(data: unknown): Record<string, unknown>` | Read `post_prompt_data` in any shape: an object inside `parsed`, flat keys, or a `raw` string (with or without a code fence). Prose that isn't JSON becomes `{ summary: text }`. |
+| `parsePostPromptData` | `(data: unknown): Record<string, unknown>` | Read `post_prompt_data` in any shape: an object inside `parsed`, flat keys, or a `raw` string (with or without a code fence). Prose that isn't JSON becomes `{ summary: text }`. JSON that isn't an object becomes `{ summary: ... }` too: a string's value, or the text as written (without its fence) for a list, number or boolean. `null` gives `{}`. |
 | `dialogueTurns` | `(callLog: unknown, opts?: { roles?: readonly string[]; dropEcho?: string \| null }): DialogueTurn[]` | The turns with the given roles (default `DIALOGUE_ROLES`) and non-empty content, without entries that carry `tool_calls`. A turn whose content equals `dropEcho` is dropped. |
 | `stripJsonFence` | `(text: string): string` | Remove a surrounding code fence, such as one labeled `json` |
 | `callerTurns` | `(rawData: unknown, since?: number, opts?: { last?: number }): string[]` | What the caller said, oldest first, from a SWAIG request's `call_log` (or `raw_call_log` when that's empty), or from a call log given directly. `since` keeps the turns from that time on, in the call log's microseconds; `last` keeps the newest that many. A request carries the conversation only with `swaig_post_conversation` on, which a tool's `needsConversation` turns on |
