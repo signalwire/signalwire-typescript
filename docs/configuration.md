@@ -228,7 +228,7 @@ Three classes take a `configFile` option. Each reads different keys:
 | Class | Keys |
 |---|---|
 | `AgentBase` | `service.route`, `service.host`, `service.port`, plus the `security` keys `SWMLService` reads |
-| `SWMLService` | `security.ssl.enabled`, `security.ssl.certPath`, `security.ssl.keyPath`, `security.ssl.domain`, and basic auth from `security.auth.basic` or `security.basicAuth` (`user`, `password`) |
+| `SWMLService` | TLS from `security.ssl_enabled`, `security.ssl_cert_path`, `security.ssl_key_path` and `security.domain`, and basic auth from `security.auth.basic` (`user`, `password`). `security.allowed_hosts`, `security.cors_origins`, `security.use_hsts` and `security.hsts_max_age` set the matching `SecurityConfig` fields, which `shouldAllowHost()`, `getCorsConfig()` and `getSecurityHeaders()` read; the services' own CORS and host checks read the environment. The earlier spellings `security.ssl.{enabled,certPath,keyPath,domain}` and `security.basicAuth` still work, and the flat keys win over them. |
 | `WebService` | `service.port`, `service.directories`, `service.enableDirectoryBrowsing`, `service.maxFileSize`, `service.allowedExtensions`, `service.blockedExtensions`, `service.enableCors` |
 
 `AgentBase` and `SWMLService` read a config file only when you pass `configFile`. `WebService` without `configFile` searches for `web_service.json` in the locations [Search Paths](#search-paths) lists. A file passed as `configFile` that is missing or isn't valid JSON is skipped, and the service starts from its other settings.
@@ -253,6 +253,19 @@ This file sets an agent's route and port, and its basic-auth credentials:
 ```
 
 A constructor option beats the file: `route` or `port` passed to the constructor wins over `service.route` or `service.port`, and `basicAuth` wins over the file's credentials. The file's password beats `SWML_BASIC_AUTH_PASSWORD`. An empty `user` or `password` in the file sets nothing.
+
+This file serves the agent over HTTPS. The config file's TLS keys beat `SWML_SSL_ENABLED`, `SWML_SSL_CERT_PATH` and `SWML_SSL_KEY_PATH`:
+
+```json
+{
+  "security": {
+    "ssl_enabled": true,
+    "ssl_cert_path": "/etc/ssl/certs/agent.pem",
+    "ssl_key_path": "/etc/ssl/private/agent.key",
+    "domain": "agent.example.com"
+  }
+}
+```
 
 ### Loading a Config File
 
@@ -542,7 +555,7 @@ No single rule covers every setting. This table gives the order for each one, hi
 | CORS origins | `SWML_CORS_ORIGINS`, `*`. `AgentBase`, `SWMLService`, `AgentServer` and `WebService` read it. |
 | Allowed hosts, rate limit, request size, CSRF | Environment variables only, applied by `AgentBase` |
 | Proxy URL | The most recent of `SWML_PROXY_URL_BASE` (read at construction) and `manualSetProxyUrl()`. Header detection, when `SWML_TRUST_PROXY_HEADERS=true`, replaces the base URL on each request unless `SWML_PROXY_URL_BASE` is set. Without any of them, the serverless platform's URL, or `http://{host}:{port}`. |
-| SSL (`SWMLService.serve()`) | `serve()` options, config file `security.ssl`, `SWML_SSL_ENABLED` / `SWML_SSL_CERT_PATH` / `SWML_SSL_KEY_PATH` |
+| SSL (`SWMLService.serve()`) | `serve()` options, config file `security.ssl_enabled` / `security.ssl_cert_path` / `security.ssl_key_path` (or the earlier `security.ssl`), `SWML_SSL_ENABLED` / `SWML_SSL_CERT_PATH` / `SWML_SSL_KEY_PATH` |
 | SSL (`WebService.start()`) | `start()` certificate and key arguments, `ssl` option, `SWML_SSL_ENABLED` / `SWML_SSL_CERT_PATH` / `SWML_SSL_KEY_PATH` |
 | SWAIG token secret | `swaigSecret` option, `SIGNALWIRE_SWAIG_SECRET`, random per process |
 | Webhook signing key | `signingKey` option, `SIGNALWIRE_SIGNING_KEY`, none |

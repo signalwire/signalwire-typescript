@@ -21,6 +21,7 @@ import { SwmlBuilder } from './SwmlBuilder.js';
 import { SchemaUtils } from './SchemaUtils.js';
 import { SslConfig } from './SslConfig.js';
 import { ConfigLoader } from './ConfigLoader.js';
+import { _pyTruthy as pyTruthy } from './PyCompat.js';
 import { getLogger, Logger } from './Logger.js';
 import {
   SwaigFunction,
@@ -128,6 +129,11 @@ export class VerbHandlerRegistry {
 
 // ── Security config ────────────────────────────────────────────────────
 
+/** Whether a value is a plain JSON object. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Unified security configuration.
  * Mirrors Python SDK's `SecurityConfig` — reads from env vars and optional config file.
@@ -215,34 +221,95 @@ export class SecurityConfig {
     }
   }
 
+  /**
+   * Apply a config file's `security` section over the defaults and the
+   * environment, as the reference's `_load_config_file` does. The keys are
+   * the reference's flat snake_case names: `ssl_enabled`, `ssl_cert_path`,
+   * `ssl_key_path`, `domain`, `allowed_hosts`, `cors_origins`, `use_hsts`
+   * and `hsts_max_age`. This SDK's earlier spelling,
+   * `security.ssl.{enabled,certPath,keyPath,domain}`, is still read, and the
+   * flat keys win over it. Basic auth comes from `security.auth.basic` (or
+   * the earlier `security.basicAuth`).
+   */
   private loadFromConfigFile(filePath: string): void {
+    let loader: ConfigLoader;
     try {
-      const loader = new ConfigLoader(filePath);
-      const ssl = loader.get('security.ssl') as Record<string, unknown> | undefined;
-      if (ssl) {
-        if (ssl['enabled'] !== undefined) this.sslEnabled = !!ssl['enabled'];
-        if (typeof ssl['certPath'] === 'string') this.sslCertPath = ssl['certPath'];
-        if (typeof ssl['keyPath'] === 'string') this.sslKeyPath = ssl['keyPath'];
-        if (typeof ssl['domain'] === 'string') this.domain = ssl['domain'];
-      }
-      // `security.auth.basic` is the reference's key; `security.basicAuth` is
-      // this SDK's earlier spelling, still read. The config file takes
-      // precedence over the environment.
-      for (const key of ['security.basicAuth', 'security.auth.basic']) {
-        const auth = loader.get(key) as Record<string, unknown> | undefined;
-        if (!auth || typeof auth !== 'object') continue;
-        // An empty value sets nothing: an empty password would otherwise
-        // erase a working one from the environment and leave the service
-        // with no configured credentials.
-        if (typeof auth['user'] === 'string' && auth['user']) this.basicAuthUser = auth['user'];
-        if (typeof auth['password'] === 'string' && auth['password']) {
-          this.basicAuthPassword = auth['password'];
-          this.basicAuthSource = 'config file';
-        }
-      }
+      loader = new ConfigLoader(filePath);
     } catch {
       // Config file load failures are non-fatal
+      return;
     }
+    // As the reference reads it: ${VAR} substituted, "true"/"false" and digit
+    // strings coerced.
+    const section = loader.getSection('security');
+
+    const legacy = section['ssl'];
+    if (isRecord(legacy)) {
+      if (legacy['enabled'] !== undefined) this.sslEnabled = !!legacy['enabled'];
+      if (typeof legacy['certPath'] === 'string') this.sslCertPath = legacy['certPath'];
+      if (typeof legacy['keyPath'] === 'string') this.sslKeyPath = legacy['keyPath'];
+      if (typeof legacy['domain'] === 'string') this.domain = legacy['domain'];
+    }
+
+    if ('ssl_enabled' in section) this.sslEnabled = pyTruthy(section['ssl_enabled']);
+    const path = (value: unknown, current: string | null): string | null =>
+      value === null ? null : typeof value === 'string' ? value : current;
+    if ('ssl_cert_path' in section) {
+      this.sslCertPath = path(section['ssl_cert_path'], this.sslCertPath);
+    }
+    if ('ssl_key_path' in section) {
+      this.sslKeyPath = path(section['ssl_key_path'], this.sslKeyPath);
+    }
+    if ('domain' in section) this.domain = path(section['domain'], this.domain);
+
+    const hosts = SecurityConfig.configList(section['allowed_hosts']);
+    if (hosts) this.allowedHosts = hosts;
+    const origins = SecurityConfig.configList(section['cors_origins']);
+    if (origins) this.corsOrigins = origins;
+    if ('use_hsts' in section) this.useHsts = pyTruthy(section['use_hsts']);
+    const maxAge = Number(section['hsts_max_age']);
+    if (section['hsts_max_age'] !== undefined && section['hsts_max_age'] !== null) {
+      if (Number.isFinite(maxAge)) this.hstsMaxAge = Math.trunc(maxAge);
+    }
+
+    // `security.auth.basic` is the reference's key; `security.basicAuth` is
+    // this SDK's earlier spelling, still read. The config file takes
+    // precedence over the environment.
+    for (const key of ['security.basicAuth', 'security.auth.basic']) {
+      const auth = loader.get(key) as Record<string, unknown> | undefined;
+      if (!auth || typeof auth !== 'object') continue;
+      // An empty value sets nothing: an empty password would otherwise
+      // erase a working one from the environment and leave the service
+      // with no configured credentials.
+      if (typeof auth['user'] === 'string' && auth['user']) this.basicAuthUser = auth['user'];
+      if (typeof auth['password'] === 'string' && auth['password']) {
+        this.basicAuthPassword = auth['password'];
+        this.basicAuthSource = 'config file';
+      }
+    }
+
+    // The checks below read the resolved values, not the environment's.
+    this.sslConfig = new SslConfig({
+      enabled: this.sslEnabled,
+      ...(this.sslCertPath !== null ? { certPath: this.sslCertPath } : {}),
+      ...(this.sslKeyPath !== null ? { keyPath: this.sslKeyPath } : {}),
+      ...(this.domain !== null ? { domain: this.domain } : {}),
+    });
+  }
+
+  /**
+   * A config file's host or origin list, as the reference's `_parse_list`
+   * reads one: a list as given, `"*"`, or a comma-separated string. Null for
+   * anything else, which leaves the current value.
+   */
+  private static configList(value: unknown): string[] | null {
+    if (Array.isArray(value)) return value.map(String);
+    if (typeof value !== 'string') return null;
+    if (value === '*') return ['*'];
+    return value
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
   }
 
   /**
