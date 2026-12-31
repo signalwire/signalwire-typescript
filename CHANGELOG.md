@@ -3,6 +3,16 @@
 All notable changes to `@signalwire/sdk` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## 3.19.2 (2026-12-31)
+
+### Fixed
+
+- `parsePostPromptData()` turned a summary that was JSON but not an object
+  into a re-serialization of the value: `1.0` became `"1"`, `["a", "b"]`
+  became `'["a","b"]'` and `null` became `"null"`. A list, number or boolean
+  is now kept as the text the model wrote, without its code fence, and `null`
+  gives `{}`, as for no summary. A JSON string is still its value.
+
 ## 3.19.1 (2026-12-30)
 
 ### Changed
