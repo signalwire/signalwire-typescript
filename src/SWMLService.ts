@@ -20,8 +20,8 @@ import { corsOriginsFromEnv, _authSchemeParam } from './SecurityUtils.js';
 import { SwmlBuilder } from './SwmlBuilder.js';
 import { SchemaUtils } from './SchemaUtils.js';
 import { SslConfig } from './SslConfig.js';
-import { ConfigLoader } from './ConfigLoader.js';
-import { _pyTruthy as pyTruthy } from './PyCompat.js';
+import { ConfigLoader, _coerceConfigValues } from './ConfigLoader.js';
+import { _pyInt as pyInt, _pyRepr as pyRepr, _pyTruthy as pyTruthy } from './PyCompat.js';
 import { getLogger, Logger } from './Logger.js';
 import {
   SwaigFunction,
@@ -239,9 +239,11 @@ export class SecurityConfig {
       // Config file load failures are non-fatal
       return;
     }
-    // As the reference reads it: ${VAR} substituted, "true"/"false" and digit
-    // strings coerced.
-    const section = loader.getSection('security');
+    // As the reference reads it: "true"/"false" and digit strings typed. The
+    // file's load substituted ${VAR} already; getSection() would substitute
+    // a second time.
+    const raw = loader.get('security');
+    const section = isRecord(raw) ? (_coerceConfigValues(raw) as Record<string, unknown>) : {};
 
     const legacy = section['ssl'];
     if (isRecord(legacy)) {
@@ -262,14 +264,22 @@ export class SecurityConfig {
     }
     if ('domain' in section) this.domain = path(section['domain'], this.domain);
 
-    const hosts = SecurityConfig.configList(section['allowed_hosts']);
-    if (hosts) this.allowedHosts = hosts;
-    const origins = SecurityConfig.configList(section['cors_origins']);
-    if (origins) this.corsOrigins = origins;
+    // A value the reference refuses (it raises) throws here too, rather than
+    // leaving the default: a wildcard host list, or a year of HSTS.
+    if ('allowed_hosts' in section) {
+      this.allowedHosts = SecurityConfig.configList('allowed_hosts', section['allowed_hosts']);
+    }
+    if ('cors_origins' in section) {
+      this.corsOrigins = SecurityConfig.configList('cors_origins', section['cors_origins']);
+    }
     if ('use_hsts' in section) this.useHsts = pyTruthy(section['use_hsts']);
-    const maxAge = Number(section['hsts_max_age']);
-    if (section['hsts_max_age'] !== undefined && section['hsts_max_age'] !== null) {
-      if (Number.isFinite(maxAge)) this.hstsMaxAge = Math.trunc(maxAge);
+    if ('hsts_max_age' in section) {
+      const value = section['hsts_max_age'];
+      const maxAge = typeof value === 'boolean' ? Number(value) : pyInt(value);
+      if (maxAge === null) {
+        throw new Error(`security.hsts_max_age must be an integer, got ${pyRepr(value)}`);
+      }
+      this.hstsMaxAge = maxAge;
     }
 
     // `security.auth.basic` is the reference's key; `security.basicAuth` is
@@ -299,12 +309,16 @@ export class SecurityConfig {
 
   /**
    * A config file's host or origin list, as the reference's `_parse_list`
-   * reads one: a list as given, `"*"`, or a comma-separated string. Null for
-   * anything else, which leaves the current value.
+   * reads one: a list as given, `"*"`, or a comma-separated string.
+   * @throws Error for any other value, which the reference also refuses.
    */
-  private static configList(value: unknown): string[] | null {
+  private static configList(key: string, value: unknown): string[] {
     if (Array.isArray(value)) return value.map(String);
-    if (typeof value !== 'string') return null;
+    if (typeof value !== 'string') {
+      throw new Error(
+        `security.${key} must be a list or a comma-separated string, got ${pyRepr(value)}`,
+      );
+    }
     if (value === '*') return ['*'];
     return value
       .split(',')

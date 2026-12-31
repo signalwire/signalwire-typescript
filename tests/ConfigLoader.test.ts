@@ -154,3 +154,23 @@ describe('ConfigLoader', () => {
     expect(config.get('__proto__.constructor', 'default')).toBe('default');
   });
 });
+
+describe("substituteVars coerces a result as the reference's substitute_vars does", () => {
+  // "true"/"false" in any case, ASCII digits to an int, and digits with at
+  // most one '.' (".5" and "5." included) to a float.
+  it.each([
+    ['TRUE', true],
+    ['False', false],
+    ['007', 7],
+    ['1.5', 1.5],
+    ['.5', 0.5],
+    ['5.', 5],
+    ['.', '.'],
+    ['1.2.3', '1.2.3'],
+    ['-1', '-1'],
+    ['1e3', '1e3'],
+    ['１２', '１２'],
+  ] as const)('%j gives %j', (text, expected) => {
+    expect(new ConfigLoader().substituteVars(text)).toBe(expected);
+  });
+});

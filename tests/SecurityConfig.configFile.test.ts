@@ -33,6 +33,9 @@ const ENV = [
   'SWML_HSTS_MAX_AGE',
   'TEST_TLS_CERT',
   'TEST_TLS_ON',
+  'TEST_TLS_INNER',
+  'TEST_TLS_OFF',
+  'TEST_HSTS_UNSET',
 ] as const;
 
 function clearEnv(): void {
@@ -241,6 +244,70 @@ describe("SecurityConfig reads the reference's config-file keys", () => {
     process.env['SWML_SSL_KEY_PATH'] = KEY;
     const sec = new SecurityConfig({ configFile: config({ service: { port: 3000 } }) });
     expect(sec.getSslContextKwargs()).toEqual({ ssl_certfile: CERT, ssl_keyfile: KEY });
+  });
+});
+
+describe('SecurityConfig refuses a config-file value the reference refuses (found in review)', () => {
+  it.each([null, false, 5, true, '123', { a: 1 }])(
+    'throws for allowed_hosts or cors_origins that is neither a list nor a string: %j',
+    (value) => {
+      expect(
+        () => new SecurityConfig({ configFile: config({ security: { allowed_hosts: value } }) }),
+      ).toThrow(/security\.allowed_hosts/);
+      expect(
+        () => new SecurityConfig({ configFile: config({ security: { cors_origins: value } }) }),
+      ).toThrow(/security\.cors_origins/);
+    },
+  );
+
+  it("reads hsts_max_age as Python's int() does", () => {
+    for (const [value, expected] of [
+      ['1_000', 1000],
+      [' 42 ', 42],
+      [true, 1],
+      [3.9, 3],
+      ['600', 600],
+      ['1.5', 1], // coerced to the float 1.5 first, then int(1.5)
+    ] as const) {
+      const sec = new SecurityConfig({ configFile: config({ security: { hsts_max_age: value } }) });
+      expect([value, sec.hstsMaxAge]).toEqual([value, expected]);
+    }
+  });
+
+  it.each(['', 'abc', '1.5.0', null])('throws for an hsts_max_age int() refuses: %j', (value) => {
+    expect(
+      () => new SecurityConfig({ configFile: config({ security: { hsts_max_age: value } }) }),
+    ).toThrow(/security\.hsts_max_age/);
+  });
+
+  it('throws for an hsts_max_age whose variable is unset, rather than sending max-age=0', () => {
+    expect(
+      () =>
+        new SecurityConfig({
+          configFile: config({ security: { hsts_max_age: '${TEST_HSTS_UNSET}' } }),
+        }),
+    ).toThrow(/security\.hsts_max_age/);
+  });
+
+  it('substitutes ${VAR} once: a value that holds ${...} stays that text', () => {
+    process.env['TEST_TLS_INNER'] = '${TEST_TLS_OFF}';
+    process.env['TEST_TLS_OFF'] = 'false';
+    const sec = new SecurityConfig({
+      configFile: config({ security: { ssl_enabled: '${TEST_TLS_INNER}' } }),
+    });
+    expect(sec.sslEnabled).toBe(true); // the non-empty string '${TEST_TLS_OFF}'
+  });
+
+  it.each([
+    ['.0', false],
+    ['0.', false],
+    ['0', false],
+    ['1.5', true],
+    ['False', false],
+    ['TRUE', true],
+  ] as const)('coerces ssl_enabled %j as the reference does', (value, expected) => {
+    const sec = new SecurityConfig({ configFile: config({ security: { ssl_enabled: value } }) });
+    expect(sec.sslEnabled).toBe(expected);
   });
 });
 
