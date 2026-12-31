@@ -8,6 +8,7 @@
 
 import {
   NormalizedPostPrompt,
+  callerTurns,
   dialogueTurns,
   normalizePostPrompt,
   parsePostPromptData,
@@ -282,5 +283,52 @@ describe("chat's payload with the voice names (Python 3.19.1)", () => {
     expect(leg.summary).toEqual({ summary: prose });
     // The prose is the engine's summary echo, so it isn't dialogue.
     expect(leg.dialogue).toEqual([{ role: 'user', content: 'How much?' }]);
+  });
+});
+
+describe("whitespace as Python's strip() counts it (found in review)", () => {
+  // Python's str.strip() and re's \s count U+001C..U+001F as whitespace and
+  // not U+FEFF; JS's trim() and \s do the opposite.
+
+  it('treats an information separator alone as no summary', () => {
+    expect(parsePostPromptData({ raw: '\x1c', parsed: [], substituted: '\x1c' })).toEqual({});
+    expect(parsePostPromptData({ raw: ' \x1d\x1e\x1f ' })).toEqual({});
+  });
+
+  it('keeps a byte order mark, which Python does not strip', () => {
+    expect(parsePostPromptData({ raw: '\ufeff' })).toEqual({ summary: '\ufeff' });
+    expect(parsePostPromptData({ raw: '\ufeffThey asked.' })).toEqual({
+      summary: '\ufeffThey asked.',
+    });
+  });
+
+  it('strips separators around a fenced answer and inside the fence', () => {
+    expect(parsePostPromptData({ raw: '\x1c```json\x1c{"a": 1}\x1c```\x1c' })).toEqual({ a: 1 });
+    expect(stripJsonFence('\x1c```json\x1c{"a": 1}\x1c```\x1c')).toBe('{"a": 1}');
+  });
+
+  it("doesn't strip a byte order mark from the fence", () => {
+    expect(stripJsonFence('```json\ufeff{"a": 1}```')).toBe('\ufeff{"a": 1}');
+  });
+
+  it('drops a turn that is only separators and matches the echo after stripping', () => {
+    const turns = dialogueTurns(
+      [
+        { role: 'user', content: '\x1c' },
+        { role: 'user', content: '\ufeff' },
+        { role: 'assistant', content: '\x1csummary\x1c' },
+      ],
+      { dropEcho: 'summary\x1f' },
+    );
+    expect(turns).toEqual([{ role: 'user', content: '\ufeff' }]);
+  });
+
+  it('callerTurns skips a turn that is only separators and keeps a byte order mark', () => {
+    expect(
+      callerTurns([
+        { role: 'user', content: '\x1c\x1d' },
+        { role: 'user', content: '\ufeff' },
+      ]),
+    ).toEqual(['\ufeff']);
   });
 });

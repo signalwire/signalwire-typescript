@@ -24,6 +24,10 @@ follows [Semantic Versioning](https://semver.org/).
 - `parsePostPromptData()` returned `{ substituted: ... }` as the summary when
   `post_prompt_data` held `substituted` and nothing parsed, as for a prose
   answer. The prose is the summary, as `{ summary: ... }`.
+- The post-prompt helpers (`parsePostPromptData()`, `stripJsonFence()`,
+  `dialogueTurns()`, `callerTurns()`) count whitespace as Python does: U+001C
+  to U+001F are whitespace and a byte order mark (U+FEFF) isn't. A summary
+  of only separators is no summary, and a fence padded with them unwraps.
 
 ## 3.19.0 (2026-12-24)
 

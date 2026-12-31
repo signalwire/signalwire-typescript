@@ -33,6 +33,13 @@
  * Mirrors signalwire-python's `signalwire.core.post_prompt`.
  */
 
+import { _PY_SPACE, _pyStrip as pyStrip } from './PyCompat.js';
+
+// Whitespace as Python counts it (its strip() and re's \s), not as JS does:
+// U+001C to U+001F are whitespace and U+FEFF isn't.
+const FENCE_OPEN = new RegExp(`^\`\`\`[a-zA-Z]*[${_PY_SPACE}]*`);
+const FENCE_CLOSE = new RegExp(`[${_PY_SPACE}]*\`\`\`$`);
+
 /**
  * Roles that are actual dialogue. Everything else in a call log is machinery:
  * `system` is the prompt, `system-log` is lifecycle and step tracing, `tool` is
@@ -93,11 +100,11 @@ function present(value: unknown): boolean {
  * @returns The text without a surrounding code fence.
  */
 export function stripJsonFence(text: string): string {
-  let stripped = (text ?? '').trim();
+  let stripped = pyStrip(text ?? '');
   if (stripped.startsWith('```')) {
-    stripped = stripped.replace(/^```[a-zA-Z]*\s*/, '').replace(/\s*```$/, '');
+    stripped = stripped.replace(FENCE_OPEN, '').replace(FENCE_CLOSE, '');
   }
-  return stripped.trim();
+  return pyStrip(stripped);
 }
 
 /** `post_prompt_data` keys the engine adds itself, never the post-prompt's own. */
@@ -134,7 +141,7 @@ export function parsePostPromptData(data: unknown): Record<string, unknown> {
   if (Object.keys(flat).length > 0) return flat;
 
   const raw = data['raw'];
-  if (typeof raw !== 'string' || !raw.trim()) return {};
+  if (typeof raw !== 'string' || !pyStrip(raw)) return {};
   const unfenced = stripJsonFence(raw);
   let loaded: unknown;
   try {
@@ -171,7 +178,7 @@ export function dialogueTurns(
 ): DialogueTurn[] {
   if (!Array.isArray(callLog)) return [];
   const roles = opts.roles ?? DIALOGUE_ROLES;
-  const echo = (opts.dropEcho ?? '').trim();
+  const echo = pyStrip(opts.dropEcho ?? '');
   const out: DialogueTurn[] = [];
   for (const entry of callLog) {
     if (!isPlainObject(entry)) continue;
@@ -179,8 +186,8 @@ export function dialogueTurns(
     if (typeof role !== 'string' || !roles.includes(role)) continue;
     if (present(entry['tool_calls'])) continue;
     const content = entry['content'];
-    if (typeof content !== 'string' || !content.trim()) continue;
-    if (echo && content.trim() === echo) continue;
+    if (typeof content !== 'string' || !pyStrip(content)) continue;
+    if (echo && pyStrip(content) === echo) continue;
     out.push({ role, content });
   }
   return out;
@@ -252,7 +259,7 @@ export function callerTurns(
   for (const entry of callLog) {
     if (typeof entry !== 'object' || entry === null || entry['role'] !== 'user') continue;
     const content = (entry as Record<string, unknown>)['content'];
-    if (typeof content !== 'string' || !content.trim()) continue;
+    if (typeof content !== 'string' || !pyStrip(content)) continue;
     if (since !== undefined) {
       const stamp = (entry as Record<string, unknown>)['timestamp'];
       if (typeof stamp !== 'number' || stamp < since) continue;
