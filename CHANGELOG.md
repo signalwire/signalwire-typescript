@@ -3,6 +3,28 @@
 All notable changes to `@signalwire/sdk` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## 3.19.1 (2026-12-30)
+
+### Changed
+
+- The AI chat gateway takes the page context a widget sends as
+  `userVariables`, the name a voice call uses, as well as `user_meta_data`.
+  Given both, their keys are merged and `userVariables` wins. The result has
+  the same checks (each field an object, the merged result at most 8 KiB
+  serialized) and is forwarded as `user_meta_data`. A malformed
+  `userVariables` gets `400 userVariables must be an object`.
+- A chat conversation's SWML request carries the visitor's data as
+  `vars.userVariables`, where a voice call's are, so `userVariables()` serves
+  both; the chat docs show it. The post-prompt module's notes on how voice and
+  chat payloads differ cover chat's voice-named fields: `raw_call_log`,
+  `SWMLVars.userVariables` and `post_prompt_data.parsed`.
+
+### Fixed
+
+- `parsePostPromptData()` returned `{ substituted: ... }` as the summary when
+  `post_prompt_data` held `substituted` and nothing parsed, as for a prose
+  answer. The prose is the summary, as `{ summary: ... }`.
+
 ## 3.19.0 (2026-12-24)
 
 ### Added
