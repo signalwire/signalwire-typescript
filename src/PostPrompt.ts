@@ -2,17 +2,25 @@
  * PostPrompt - post-prompt normalization.
  *
  * One conversation can run over voice and over text chat, and both engines
- * deliver "the post-prompt", but not in the same shape. This module absorbs
- * the differences, so an application sees one result whichever engine
- * finished the conversation.
+ * deliver "the post-prompt". Chat sends the voice product's field names
+ * (`raw_call_log`, `SWMLVars.userVariables`, `post_prompt_data.parsed`), but
+ * the two still differ, and a chat payload may carry only chat's older
+ * fields. This module absorbs that, so an application sees one result
+ * whichever engine finished the conversation.
  *
- * | field               | voice                               | chat                                  |
- * | ------------------- | ----------------------------------- | ------------------------------------- |
- * | `app_name`          | `"swml app"`                        | `"ai_chat"`                           |
- * | `conversation_id`   | absent                              | present at top level                  |
- * | full log            | `raw_call_log`                      | `raw_messages`                        |
- * | summary arrives as  | a `summarize_conversation` tool call | a bare `role: assistant` turn in `call_log` |
- * | `post_prompt_data`  | parsed object                       | `{ "raw": "```json ...```" }`         |
+ * | field              | voice                                | chat                                            |
+ * | ------------------ | ------------------------------------ | ----------------------------------------------- |
+ * | `app_name`         | `"swml app"`                         | `"ai_chat"`, or the SWML's `ai.params.app_name` |
+ * | `conversation_id`  | absent                               | present at top level                            |
+ * | full log           | `raw_call_log`                       | `raw_call_log`; older, `raw_messages` (trimmed) |
+ * | visitor data       | `SWMLVars.userVariables`             | `SWMLVars.userVariables`; older, `user_meta_data` |
+ * | summary arrives as | a `summarize_conversation` tool call | a bare `role: assistant` turn in `call_log`     |
+ * | `post_prompt_data` | parsed object                        | `raw`, `parsed`, maybe `substituted` (below)    |
+ *
+ * Chat's `post_prompt_data` holds `raw`, the model's answer as written;
+ * `parsed`, every JSON value found in it (`[]` for prose); and `substituted`,
+ * the text with the JSON taken out, when an object follows other text. An
+ * older chat payload carries only `{ "raw": "```json ...```" }`.
  *
  * `conversation_type` tells them apart on both. The voice engine also sends a
  * third `post_prompt_data` shape, the object wrapped in a list under `parsed`
@@ -92,6 +100,9 @@ export function stripJsonFence(text: string): string {
   return stripped.trim();
 }
 
+/** `post_prompt_data` keys the engine adds itself, never the post-prompt's own. */
+const ENGINE_KEYS: ReadonlySet<string> = new Set(['raw', 'parsed', 'substituted']);
+
 /** The object inside a `{ parsed: [...] }` wrapper, if there is one. */
 function unwrapParsed(data: Record<string, unknown>): Record<string, unknown> | null {
   const parsed = data['parsed'];
@@ -116,10 +127,10 @@ export function parsePostPromptData(data: unknown): Record<string, unknown> {
   const unwrapped = unwrapParsed(data);
   if (unwrapped && Object.keys(unwrapped).length > 0) return unwrapped;
 
-  // Flat shape: real keys already present (anything but raw/parsed).
-  const flat = Object.fromEntries(
-    Object.entries(data).filter(([k]) => k !== 'raw' && k !== 'parsed'),
-  );
+  // Flat shape: real keys already present. raw, parsed and substituted are
+  // the engine's own: substituted is the text with its JSON taken out, so a
+  // prose answer with nothing parsed falls through to raw below.
+  const flat = Object.fromEntries(Object.entries(data).filter(([k]) => !ENGINE_KEYS.has(k)));
   if (Object.keys(flat).length > 0) return flat;
 
   const raw = data['raw'];

@@ -199,3 +199,88 @@ describe('normalizePostPrompt', () => {
     expect(leg.callId).toBeNull();
   });
 });
+
+describe("chat's payload with the voice names (Python 3.19.1)", () => {
+  // post_prompt_data carries raw, parsed (every JSON value found) and, when an
+  // object follows other text, substituted (the text with the JSON taken out).
+
+  it('takes the parsed object as the summary', () => {
+    const data = { raw: '```json\n{"intent": "refund"}\n```', parsed: [{ intent: 'refund' }] };
+    expect(parsePostPromptData(data)).toEqual({ intent: 'refund' });
+  });
+
+  it('keeps prose as the summary, not substituted', () => {
+    const prose = 'The caller wanted a refund for order 42.';
+    expect(parsePostPromptData({ raw: prose, parsed: [], substituted: prose })).toEqual({
+      summary: prose,
+    });
+  });
+
+  it('keeps a list-only answer as prose', () => {
+    expect(parsePostPromptData({ raw: '[1]', parsed: [[1]], substituted: '[1]' })).toEqual({
+      summary: '[1]',
+    });
+  });
+
+  it('takes the object that follows other text, not the text', () => {
+    const data = {
+      raw: 'Here it is: {"intent": "refund"}',
+      parsed: [{ intent: 'refund' }],
+      substituted: 'Here it is:',
+    };
+    expect(parsePostPromptData(data)).toEqual({ intent: 'refund' });
+  });
+
+  it('degrades substituted alone to an empty object', () => {
+    expect(parsePostPromptData({ substituted: 'left over' })).toEqual({});
+  });
+
+  it('still returns real flat keys next to substituted', () => {
+    expect(parsePostPromptData({ raw: 'x', substituted: 'x', intent: 'refund' })).toEqual({
+      intent: 'refund',
+    });
+  });
+
+  it('normalizes the whole payload', () => {
+    const leg = normalizePostPrompt({
+      conversation_type: 'chat',
+      conversation_id: 'conv-1',
+      app_name: 'ai_chat',
+      post_prompt_data: {
+        raw: '{"intent": "refund"}',
+        parsed: [{ intent: 'refund' }],
+        intent: 'refund',
+      },
+      raw_call_log: [
+        { role: 'system', content: 'You help.' },
+        { role: 'user', content: 'I want a refund.' },
+        { role: 'assistant', content: 'I can help with that.' },
+      ],
+      SWMLVars: { userVariables: { plan: 'pro' } },
+      raw_messages: [],
+      user_meta_data: { plan: 'pro' },
+    });
+    expect(leg.medium).toBe('chat');
+    expect(leg.conversationId).toBe('conv-1');
+    expect(leg.summary).toEqual({ intent: 'refund' });
+    expect(leg.dialogue).toEqual([
+      { role: 'user', content: 'I want a refund.' },
+      { role: 'assistant', content: 'I can help with that.' },
+    ]);
+  });
+
+  it('normalizes a prose answer to its summary', () => {
+    const prose = 'They asked about pricing.';
+    const leg = normalizePostPrompt({
+      conversation_type: 'chat',
+      post_prompt_data: { raw: prose, parsed: [], substituted: prose },
+      raw_call_log: [
+        { role: 'user', content: 'How much?' },
+        { role: 'assistant', content: prose },
+      ],
+    });
+    expect(leg.summary).toEqual({ summary: prose });
+    // The prose is the engine's summary echo, so it isn't dialogue.
+    expect(leg.dialogue).toEqual([{ role: 'user', content: 'How much?' }]);
+  });
+});
