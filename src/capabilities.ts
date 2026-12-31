@@ -35,7 +35,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  *
  * They're nested two levels down, which is easy to get wrong silently: a
  * missing level yields an empty object, and every later check reports "not
- * declared".
+ * declared". A chat conversation's SWML request carries them in the same
+ * place, so this serves both.
  *
  * @param bodyParams - The SWML request body.
  * @returns The user variables, or an empty object.

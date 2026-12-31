@@ -3169,7 +3169,7 @@ import { userVariables, declaredCapabilities, hasCapability } from '@signalwire/
 
 | Function | Signature | Returns |
 |----------|-----------|---------|
-| `userVariables` | `(bodyParams: unknown): Record<string, unknown>` | `vars.userVariables` from a request body, or `{}` |
+| `userVariables` | `(bodyParams: unknown): Record<string, unknown>` | `vars.userVariables` from a request body, or `{}`. A chat conversation's SWML request carries them in the same place as a voice call's. |
 | `declaredCapabilities` | `(bodyParams: unknown): ReadonlySet<string>` | Names declared with a truthy value. Accepts a request body or user variables that are already extracted. An empty array or object counts as false. |
 | `hasCapability` | `(bodyParams: unknown, name: string): boolean` | Whether `name` is declared truthy |
 
@@ -3264,7 +3264,7 @@ constructor(options: ChatGatewayOptions)
 | `maxTurns` | `number` | 200 | Turns per conversation |
 | `windowSeconds` | `number` | 60 | Window for `maxNewConversations`, in seconds |
 
-`router()` returns a Hono app that answers `POST /` with the JSON-RPC methods `start`, `chat`, `log` and `end`. The caps are counted in the process, so behind several replicas each keeps its own count. The origin check stops a key pasted into another page, since the browser sends that page's origin. It doesn't stop a client that sends no origin or a false one. The gateway forwards the browser's `user_meta_data` (up to `MAX_USER_METADATA_BYTES`, 8 KiB), which is the visitor's claim about itself, not a verified value. A request body over `MAX_REQUEST_BODY_BYTES` (64 KiB) or a chat message over `MAX_MESSAGE_BYTES` (8 KiB of UTF-8) gets 413. `close()` closes a client the gateway created.
+`router()` returns a Hono app that answers `POST /` with the JSON-RPC methods `start`, `chat`, `log` and `end`. The caps are counted in the process, so behind several replicas each keeps its own count. The origin check stops a key pasted into another page, since the browser sends that page's origin. It doesn't stop a client that sends no origin or a false one. The gateway forwards the browser's page context as `user_meta_data` (up to `MAX_USER_METADATA_BYTES`, 8 KiB). The browser sends it as `userVariables` or `user_meta_data`; given both, the keys are merged and `userVariables` wins. It's the visitor's claim about itself, not a verified value. A request body over `MAX_REQUEST_BODY_BYTES` (64 KiB) or a chat message over `MAX_MESSAGE_BYTES` (8 KiB of UTF-8) gets 413. `close()` closes a client the gateway created.
 
 ### HandoffRouter
 

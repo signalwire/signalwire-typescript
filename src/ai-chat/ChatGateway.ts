@@ -45,11 +45,12 @@
  *
  * ## What the browser may send
  *
- * One field is forwarded rather than replaced: `user_meta_data`, the page
- * context a widget collects about itself (url, title, referrer, locale,
- * viewport). It lets a chat agent tailor its greeting the way a voice agent
- * does from dial-time `userVariables`, and it reaches the agent's config
- * request as `params.user_meta_data`.
+ * One field is forwarded rather than replaced: the page context a widget
+ * collects about itself (url, title, referrer, locale, viewport), sent as
+ * `userVariables`, the name a voice call uses, or as `user_meta_data`. Given
+ * both, their keys are merged and `userVariables` wins. It lets a chat agent
+ * tailor its greeting the way a voice agent does from dial-time
+ * `userVariables`, and the gateway forwards it as `user_meta_data`.
  *
  * The service reads it when it creates a conversation: the `start` call, or
  * whichever `chat` auto-creates one. An open conversation doesn't fetch its
@@ -69,7 +70,7 @@
  * limited and answered with `413` past its limit: the request body
  * ({@link MAX_REQUEST_BODY_BYTES}, 64 KiB, refused before it's parsed), a chat
  * message ({@link MAX_MESSAGE_BYTES}, 8 KiB of UTF-8, refused before a
- * conversation is created or a turn counted) and `user_meta_data`
+ * conversation is created or a turn counted) and the page context, merged
  * ({@link MAX_USER_METADATA_BYTES}, 8 KiB serialized). `HandoffRouter`
  * applies the same body and message limits to its routes.
  *
@@ -114,7 +115,8 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 export const ALLOWED_METHODS: ReadonlySet<string> = new Set(['start', 'chat', 'log', 'end']);
 
 /**
- * Limit on the browser-supplied `user_meta_data`, serialized, in bytes. A
+ * Limit on the browser-supplied page context (`userVariables` and
+ * `user_meta_data`, merged), serialized, in bytes. A
  * widget's real payload is one to two KB; without a limit a page could send
  * unbounded bytes to a metered service with every turn.
  */
@@ -607,30 +609,39 @@ export class ChatGateway {
   // ── The forwarded call ───────────────────────────────────────────
 
   /**
-   * Validate the page context a browser sent (`user_meta_data`).
+   * Validate the page context a browser sent.
    *
    * The only field forwarded instead of replaced, so the only one that needs
-   * a shape and a size limit. Absent, null and empty all yield null.
+   * a shape and a size limit. A browser may send it as `userVariables`, the
+   * name a voice call uses, or as `user_meta_data`; given both, their keys
+   * are merged and `userVariables` wins. Absent, null and empty all yield
+   * null.
    *
    * @param body - The browser's request body.
-   * @returns The metadata, or null.
-   * @throws {GatewayRejection} 400 when it isn't a JSON object, 413 when it's
-   *   larger than {@link MAX_USER_METADATA_BYTES} serialized.
+   * @returns The metadata (a new object holding the merged keys), or null.
+   * @throws {GatewayRejection} 400 when either isn't a JSON object, 413 when
+   *   the merged result is larger than {@link MAX_USER_METADATA_BYTES}
+   *   serialized.
    */
   readUserMetadata(body: Record<string, unknown>): Record<string, unknown> | null {
-    const raw = body['user_meta_data'];
-    if (raw === null || raw === undefined) return null;
-    if (!isPlainObject(raw)) throw new GatewayRejection(400, 'user_meta_data must be an object');
-    if (Object.keys(raw).length === 0) return null;
+    let merged: Record<string, unknown> = {};
+    for (const name of ['user_meta_data', 'userVariables']) {
+      const raw = body[name];
+      if (raw === null || raw === undefined) continue;
+      if (!isPlainObject(raw)) throw new GatewayRejection(400, `${name} must be an object`);
+      // Spread defines each key as data, so a "__proto__" key from JSON stays a key.
+      merged = { ...merged, ...raw };
+    }
+    if (Object.keys(merged).length === 0) return null;
     let size: number;
     try {
-      size = jsonByteLength(raw);
+      size = jsonByteLength(merged);
     } catch {
       // Reachable through prepare() with an object that never came from JSON.
       throw new GatewayRejection(400, 'user_meta_data must be JSON-serializable');
     }
     if (size > MAX_USER_METADATA_BYTES) throw new GatewayRejection(413, 'user_meta_data too large');
-    return raw;
+    return merged;
   }
 
   /**
@@ -639,14 +650,14 @@ export class ChatGateway {
    * Everything the browser could use to widen its own access is refused or
    * replaced here: the method must be one of four, the conversation comes
    * from a signed handle, and `config_url` is the gateway's. The one
-   * exception is `user_meta_data`, which is forwarded (see
-   * {@link readUserMetadata}).
+   * exception is the page context (`userVariables` or `user_meta_data`),
+   * which is forwarded as `user_meta_data` (see {@link readUserMetadata}).
    *
    * A chat message over {@link MAX_MESSAGE_BYTES} (UTF-8) is refused with
    * 413 before a conversation is created or a turn counted.
    *
    * @param body - The browser's request body:
-   *   `{ method?, handle?, message?, user_meta_data? }`.
+   *   `{ method?, handle?, message?, userVariables?, user_meta_data? }`.
    * @param opts - `origin`: the `Origin` header; `key`: the presented key.
    * @returns `[method, params, mintedHandle]`, the service method and params
    *   to send, and the new handle when this call created the conversation
@@ -732,7 +743,7 @@ export class ChatGateway {
    * `agent.mount(gateway.router(), { prefix: '/chat' })`, or `app.route()`.
    *
    * `POST /` takes `{ method: 'start'|'chat'|'log'|'end', handle?, message?,
-   * user_meta_data? }` with the key in `Authorization: Bearer`. A chat
+   * userVariables?, user_meta_data? }` with the key in `Authorization: Bearer`. A chat
    * streams the service's JSON-RPC response through without buffering it:
    * the service pads slow turns with keepalive whitespace so proxies don't
    * close the connection, and collecting the body here would hold that

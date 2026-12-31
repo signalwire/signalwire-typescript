@@ -455,6 +455,141 @@ describe('user_meta_data', () => {
   });
 });
 
+// ── The page context under the voice name (Python 3.19.1) ────────────
+
+describe('userVariables', () => {
+  it('may carry the page context, forwarded as user_meta_data', () => {
+    const [method, params] = prep(makeGateway(), { method: 'start', userVariables: PAGE });
+    expect(method).toBe('create_conversation');
+    expect(params['user_meta_data']).toEqual(PAGE);
+    expect(params).not.toHaveProperty('userVariables');
+  });
+
+  it('is sent on chat turns too', () => {
+    const gw = makeGateway();
+    const [, , handle] = prep(gw, { method: 'start', userVariables: PAGE });
+    const [, later] = prep(gw, { message: 'and now?', handle, userVariables: { plan: 'pro' } });
+    expect(later['user_meta_data']).toEqual({ plan: 'pro' });
+  });
+
+  it('merges with user_meta_data, and userVariables wins', () => {
+    const [, params] = prep(makeGateway(), {
+      method: 'start',
+      user_meta_data: { locale: 'en-US', page: 'old' },
+      userVariables: { page: 'new', plan: 'pro' },
+    });
+    expect(params['user_meta_data']).toEqual({ locale: 'en-US', page: 'new', plan: 'pro' });
+    // The keys keep the order a Python dict update gives them.
+    expect(Object.keys(params['user_meta_data'] as object)).toEqual(['locale', 'page', 'plan']);
+  });
+
+  it.each([
+    { userVariables: null },
+    { userVariables: {} },
+    { userVariables: {}, user_meta_data: {} },
+    { userVariables: null, user_meta_data: null },
+  ])('is left out when absent, null or empty: %j', (extra) => {
+    const [, params] = prep(makeGateway(), { method: 'start', ...extra });
+    expect(params).not.toHaveProperty('user_meta_data');
+  });
+
+  it('an empty one leaves user_meta_data as sent', () => {
+    const [, params] = prep(makeGateway(), {
+      method: 'start',
+      user_meta_data: PAGE,
+      userVariables: {},
+    });
+    expect(params['user_meta_data']).toEqual(PAGE);
+  });
+
+  it.each(['a string', 42, ['nope'], true])('must be an object: %j', (bad) => {
+    const err = rejection(() => prep(makeGateway(), { method: 'start', userVariables: bad }));
+    expect(err.status).toBe(400);
+    expect(err.reason).toBe('userVariables must be an object');
+  });
+
+  it('is checked even when user_meta_data is fine', () => {
+    const err = rejection(() =>
+      prep(makeGateway(), { method: 'start', user_meta_data: PAGE, userVariables: ['nope'] }),
+    );
+    expect(err.reason).toBe('userVariables must be an object');
+  });
+
+  it('names user_meta_data first when both are malformed, as the reference does', () => {
+    const err = rejection(() =>
+      prep(makeGateway(), { method: 'start', user_meta_data: 'x', userVariables: 'y' }),
+    );
+    expect(err.reason).toBe('user_meta_data must be an object');
+  });
+
+  it('is limited in size together with user_meta_data: the merged result counts', () => {
+    const half = { a: 'x'.repeat(MAX_USER_METADATA_BYTES / 2) };
+    const other = { b: 'y'.repeat(MAX_USER_METADATA_BYTES / 2) };
+    // Each alone fits.
+    expect(prep(makeGateway(), { method: 'start', user_meta_data: half })[1]).toHaveProperty(
+      'user_meta_data',
+    );
+    expect(prep(makeGateway(), { method: 'start', userVariables: other })[1]).toHaveProperty(
+      'user_meta_data',
+    );
+    const err = rejection(() =>
+      prep(makeGateway(), { method: 'start', user_meta_data: half, userVariables: other }),
+    );
+    expect(err.status).toBe(413);
+    expect(err.reason).toBe('user_meta_data too large');
+  });
+
+  it('a key userVariables overrides is not counted twice', () => {
+    const big = { a: 'x'.repeat(MAX_USER_METADATA_BYTES - 100) };
+    const [, params] = prep(makeGateway(), {
+      method: 'start',
+      user_meta_data: big,
+      userVariables: { a: 'small' },
+    });
+    expect(params['user_meta_data']).toEqual({ a: 'small' });
+  });
+
+  it('refuses a value that cannot be serialized', () => {
+    const err = rejection(() =>
+      prep(makeGateway(), { method: 'start', userVariables: { n: BigInt(1) } }),
+    );
+    expect(err.status).toBe(400);
+    expect(err.reason).toBe('user_meta_data must be JSON-serializable');
+  });
+
+  it('keeps a __proto__ key as data, without touching the merged object prototype', () => {
+    const body = JSON.parse(
+      '{"method":"start","user_meta_data":{"a":1},"userVariables":{"__proto__":{"polluted":true}}}',
+    ) as Record<string, unknown>;
+    const [, params] = prep(makeGateway(), body);
+    const merged = params['user_meta_data'] as Record<string, unknown>;
+    expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
+    expect((merged as { polluted?: unknown }).polluted).toBeUndefined();
+    expect(Object.hasOwn(merged, '__proto__')).toBe(true);
+    expect(JSON.parse(JSON.stringify(merged))).toEqual(
+      JSON.parse('{"a":1,"__proto__":{"polluted":true}}'),
+    );
+  });
+
+  it("can't replace the id or config_url the gateway sets", () => {
+    const gw = makeGateway();
+    const hostile = { id: 'someone-elses-chat', config_url: 'https://evil/swml' };
+    const [, params, minted] = prep(gw, { message: 'hi', userVariables: hostile });
+    expect(params['id']).toBe(gw.readHandle(minted!));
+    expect(params['config_url']).toBe(CONFIG_URL);
+    expect(params['user_meta_data']).toEqual(hostile);
+  });
+
+  it('is refused before a new conversation is charged', () => {
+    const gw = makeGateway(stubService(), { maxNewConversations: 1 });
+    expect(() => prep(gw, { method: 'start', userVariables: 'nope' }, null)).toThrow(
+      GatewayRejection,
+    );
+    const [, , minted] = prep(gw, { method: 'start' }, null);
+    expect(minted).not.toBeNull();
+  });
+});
+
 // ── Over HTTP ────────────────────────────────────────────────────────
 
 const HEADERS = {
@@ -601,6 +736,21 @@ describe('router', () => {
     });
     expect(r.status).toBe(400);
     expect(await r.json()).toEqual({ error: 'user_meta_data must be an object' });
+  });
+
+  it('sends userVariables to the service as user_meta_data (Python 3.19.1)', async () => {
+    const svc = stubService();
+    const post = http(makeGateway(svc));
+    await post({ method: 'start', user_meta_data: { locale: 'en-US' }, userVariables: PAGE });
+    const sent = svc.seen.at(-1)!.params;
+    expect(sent['user_meta_data']).toEqual({ locale: 'en-US', ...PAGE });
+    expect(sent).not.toHaveProperty('userVariables');
+  });
+
+  it('answers a malformed userVariables with a clean 400', async () => {
+    const r = await http(makeGateway())({ method: 'start', userVariables: 'nope' });
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: 'userVariables must be an object' });
   });
 });
 

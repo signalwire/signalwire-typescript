@@ -701,8 +701,8 @@ const CHAT: Topic = {
   one-time nonce, never a call id.
 - The gateway's caps and the router's nonces live in the process: run one
   replica, use sticky routing, or supply shared storage.
-- What the browser sends (\`user_meta_data\`) is the visitor's claim, never
-  authority.
+- What the browser sends (\`userVariables\` or \`user_meta_data\`) is the
+  visitor's claim, never authority.
 `,
   docs: [
     ['docs/ai_chat.md', 'The chat client, the gateway and the voice handoff'],
