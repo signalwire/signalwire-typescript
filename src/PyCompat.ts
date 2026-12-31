@@ -6,9 +6,14 @@
  * @internal
  */
 
-/** The characters Python's `str.isspace()` (and so `strip()`) counts as whitespace; not U+FEFF. */
-const PY_SPACE =
+/**
+ * @internal The characters Python's `str.isspace()` (and so `strip()` and
+ * `re`'s `\s`) counts as whitespace, for use inside a regex character class;
+ * not U+FEFF.
+ */
+export const _PY_SPACE =
   '\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000';
+const PY_SPACE = _PY_SPACE;
 const PY_STRIP = new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, 'g');
 /** The whitespace Python's `int()` allows around a number: strip()'s, but not U+001C to U+001F. */
 const INT_SPACE =

@@ -19,7 +19,7 @@ The guide has these sections:
 - [ChatGateway](#chatgateway)
   - [Mount the gateway](#mount-the-gateway)
   - [The wire protocol](#the-wire-protocol)
-  - [Page context in user_meta_data](#page-context-in-user_meta_data)
+  - [Page context](#page-context)
   - [What the gateway protects, and what it doesn't](#what-the-gateway-protects-and-what-it-doesnt)
   - [Size limits](#size-limits)
   - [CORS](#cors)
@@ -260,25 +260,25 @@ The response has three parts:
 
 All times are epoch seconds. The service stores microseconds, and the gateway converts them.
 
-### Page context in user_meta_data
+### Page context
 
-`start` and `chat` accept one field the gateway forwards instead of replacing: `user_meta_data`. It holds the page context a widget collects about itself, such as the page URL and title. This `start` request sends it:
+`start` and `chat` accept one field the gateway forwards instead of replacing: the page context a widget collects about itself, such as the page URL and title. The browser sends it as `userVariables`, the name a voice call uses, or as `user_meta_data`, the name older widgets send. Given both, their keys are merged and `userVariables` wins. This `start` request sends it:
 
 ```http
 POST /chat
 Authorization: Bearer pk_live_example
 Content-Type: application/json
 
-{"method": "start", "user_meta_data": {"page": {"title": "Pricing", "url": "https://shop.example.com/pricing"}}}
+{"method": "start", "userVariables": {"page": {"title": "Pricing", "url": "https://shop.example.com/pricing"}}}
 ```
 
-The gateway sends it to the service as `user_meta_data`. According to the Python SDK's gateway guide, the service passes it to the agent's config request under `params.user_meta_data`. The service reads it only when it creates the conversation. Metadata on later turns is accepted and not used, so the agent sees the page where the conversation started.
+The gateway sends it to the service as `user_meta_data`. According to the Python SDK's gateway guide, the service passes it to the agent's config request as `vars.userVariables`, where a voice call's user variables are, so `userVariables(body)` reads it for both; it also arrives under chat's older name, as `params.user_meta_data`. The service reads it only when it creates the conversation. Metadata on later turns is accepted and not used, so the agent sees the page where the conversation started.
 
 The browser writes this field, so treat it as the visitor's claim about themselves, never as authority. A page can put anything in it, including text aimed at your prompt. The gateway checks it before it counts a new conversation against the cap:
 
-- A value that isn't a JSON object gets `400`.
-- A value larger than `MAX_USER_METADATA_BYTES` (8192 bytes, serialized as compact JSON with non-ASCII characters counted as their `\u` escapes) gets `413`.
-- An empty object is dropped.
+- A value that isn't a JSON object gets `400`, and the error names the field: `userVariables must be an object` or `user_meta_data must be an object`.
+- A merged result larger than `MAX_USER_METADATA_BYTES` (8192 bytes, serialized as compact JSON with non-ASCII characters counted as their `\u` escapes) gets `413`. The limit applies to what's forwarded, so two fields that each fit can be refused together.
+- An empty result is dropped.
 
 The value stays under its own key, so it can't replace the conversation `id` or the `config_url` the gateway sets.
 
@@ -317,10 +317,10 @@ The gateway returns these statuses itself; everything else comes from the servic
 
 | Status | Body `error` | Cause |
 |---|---|---|
-| 400 | `bad request`, `body must be an object`, `method not allowed`, `message is required`, `log requires a handle`, `end requires a handle`, `malformed handle`, `user_meta_data must be an object` | The request is malformed |
+| 400 | `bad request`, `body must be an object`, `method not allowed`, `message is required`, `log requires a handle`, `end requires a handle`, `malformed handle`, `userVariables must be an object`, `user_meta_data must be an object` | The request is malformed |
 | 401 | `bad key` | The key is missing or wrong |
 | 403 | `origin not allowed`, `invalid handle`, `expired handle` | The origin isn't allowed, or the handle doesn't verify |
-| 413 | `request too large`, `message too large`, `user_meta_data too large` | The body, the message or `user_meta_data` is over its size limit |
+| 413 | `request too large`, `message too large`, `user_meta_data too large` | The body, the message or the merged page context is over its size limit |
 | 429 | `too many new conversations`, `conversation turn limit reached` | A cap was hit |
 | 502 | `chat service error`, `chat service unavailable` | The service refused, or couldn't be reached, before any of the reply was sent |
 
@@ -346,7 +346,7 @@ Whoever holds the key chooses how large each request is, so the gateway limits e
 |---|---|---|
 | 64 KiB request body | `MAX_REQUEST_BODY_BYTES` | Before the body is parsed |
 | 8 KiB chat message, UTF-8 | `MAX_MESSAGE_BYTES` | Before a conversation is created or a turn counted |
-| 8 KiB `user_meta_data`, serialized | `MAX_USER_METADATA_BYTES` | Before a conversation is created |
+| 8 KiB page context, merged and serialized | `MAX_USER_METADATA_BYTES` | Before a conversation is created |
 
 The three constants are exported from `@signalwire/sdk`. The body limit leaves room for a full message and a full metadata bag, even when JSON escaping triples the size of non-ASCII text. A body whose `Content-Length` is over the limit is refused before any of it is read. A body sent without a `Content-Length` is counted as it arrives and dropped once it passes the limit. If your own middleware reads the body first, with `c.req.json()` or another `c.req` method, the routes read it from Hono's cache and apply the same limit to it. The error names the limit that was hit: `request too large`, `message too large` or `user_meta_data too large`.
 
@@ -394,7 +394,7 @@ The gateway also has methods for use outside Hono, or for server-side handles:
 | `mintHandle(conversationId?)` | Signs a handle, for a new random ID when none is given |
 | `readHandle(handle)` | Returns the conversation ID, or throws a `GatewayRejection` |
 | `checkKey(key)`, `checkOrigin(origin)` | The key and origin checks, which throw a `GatewayRejection` |
-| `readUserMetadata(body)` | The `user_meta_data` check |
+| `readUserMetadata(body)` | The page context check: `userVariables` merged over `user_meta_data` |
 | `ChatGateway.visibleMessages(messages)` | The dialogue a browser may see |
 | `ChatGateway.lastActivity(messages)` | Epoch seconds of the newest message, or `null` |
 | `effectiveTimeout` | `conversationTimeout`, or 3600 when it isn't set |

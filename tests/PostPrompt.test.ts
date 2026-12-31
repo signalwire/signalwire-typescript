@@ -8,6 +8,7 @@
 
 import {
   NormalizedPostPrompt,
+  callerTurns,
   dialogueTurns,
   normalizePostPrompt,
   parsePostPromptData,
@@ -197,5 +198,137 @@ describe('normalizePostPrompt', () => {
     expect(leg.summary).toEqual({});
     expect(leg.dialogue).toEqual([]);
     expect(leg.callId).toBeNull();
+  });
+});
+
+describe("chat's payload with the voice names (Python 3.19.1)", () => {
+  // post_prompt_data carries raw, parsed (every JSON value found) and, when an
+  // object follows other text, substituted (the text with the JSON taken out).
+
+  it('takes the parsed object as the summary', () => {
+    const data = { raw: '```json\n{"intent": "refund"}\n```', parsed: [{ intent: 'refund' }] };
+    expect(parsePostPromptData(data)).toEqual({ intent: 'refund' });
+  });
+
+  it('keeps prose as the summary, not substituted', () => {
+    const prose = 'The caller wanted a refund for order 42.';
+    expect(parsePostPromptData({ raw: prose, parsed: [], substituted: prose })).toEqual({
+      summary: prose,
+    });
+  });
+
+  it('keeps a list-only answer as prose', () => {
+    expect(parsePostPromptData({ raw: '[1]', parsed: [[1]], substituted: '[1]' })).toEqual({
+      summary: '[1]',
+    });
+  });
+
+  it('takes the object that follows other text, not the text', () => {
+    const data = {
+      raw: 'Here it is: {"intent": "refund"}',
+      parsed: [{ intent: 'refund' }],
+      substituted: 'Here it is:',
+    };
+    expect(parsePostPromptData(data)).toEqual({ intent: 'refund' });
+  });
+
+  it('degrades substituted alone to an empty object', () => {
+    expect(parsePostPromptData({ substituted: 'left over' })).toEqual({});
+  });
+
+  it('still returns real flat keys next to substituted', () => {
+    expect(parsePostPromptData({ raw: 'x', substituted: 'x', intent: 'refund' })).toEqual({
+      intent: 'refund',
+    });
+  });
+
+  it('normalizes the whole payload', () => {
+    const leg = normalizePostPrompt({
+      conversation_type: 'chat',
+      conversation_id: 'conv-1',
+      app_name: 'ai_chat',
+      post_prompt_data: {
+        raw: '{"intent": "refund"}',
+        parsed: [{ intent: 'refund' }],
+        intent: 'refund',
+      },
+      raw_call_log: [
+        { role: 'system', content: 'You help.' },
+        { role: 'user', content: 'I want a refund.' },
+        { role: 'assistant', content: 'I can help with that.' },
+      ],
+      SWMLVars: { userVariables: { plan: 'pro' } },
+      raw_messages: [],
+      user_meta_data: { plan: 'pro' },
+    });
+    expect(leg.medium).toBe('chat');
+    expect(leg.conversationId).toBe('conv-1');
+    expect(leg.summary).toEqual({ intent: 'refund' });
+    expect(leg.dialogue).toEqual([
+      { role: 'user', content: 'I want a refund.' },
+      { role: 'assistant', content: 'I can help with that.' },
+    ]);
+  });
+
+  it('normalizes a prose answer to its summary', () => {
+    const prose = 'They asked about pricing.';
+    const leg = normalizePostPrompt({
+      conversation_type: 'chat',
+      post_prompt_data: { raw: prose, parsed: [], substituted: prose },
+      raw_call_log: [
+        { role: 'user', content: 'How much?' },
+        { role: 'assistant', content: prose },
+      ],
+    });
+    expect(leg.summary).toEqual({ summary: prose });
+    // The prose is the engine's summary echo, so it isn't dialogue.
+    expect(leg.dialogue).toEqual([{ role: 'user', content: 'How much?' }]);
+  });
+});
+
+describe("whitespace as Python's strip() counts it (found in review)", () => {
+  // Python's str.strip() and re's \s count U+001C..U+001F as whitespace and
+  // not U+FEFF; JS's trim() and \s do the opposite.
+
+  it('treats an information separator alone as no summary', () => {
+    expect(parsePostPromptData({ raw: '\x1c', parsed: [], substituted: '\x1c' })).toEqual({});
+    expect(parsePostPromptData({ raw: ' \x1d\x1e\x1f ' })).toEqual({});
+  });
+
+  it('keeps a byte order mark, which Python does not strip', () => {
+    expect(parsePostPromptData({ raw: '\ufeff' })).toEqual({ summary: '\ufeff' });
+    expect(parsePostPromptData({ raw: '\ufeffThey asked.' })).toEqual({
+      summary: '\ufeffThey asked.',
+    });
+  });
+
+  it('strips separators around a fenced answer and inside the fence', () => {
+    expect(parsePostPromptData({ raw: '\x1c```json\x1c{"a": 1}\x1c```\x1c' })).toEqual({ a: 1 });
+    expect(stripJsonFence('\x1c```json\x1c{"a": 1}\x1c```\x1c')).toBe('{"a": 1}');
+  });
+
+  it("doesn't strip a byte order mark from the fence", () => {
+    expect(stripJsonFence('```json\ufeff{"a": 1}```')).toBe('\ufeff{"a": 1}');
+  });
+
+  it('drops a turn that is only separators and matches the echo after stripping', () => {
+    const turns = dialogueTurns(
+      [
+        { role: 'user', content: '\x1c' },
+        { role: 'user', content: '\ufeff' },
+        { role: 'assistant', content: '\x1csummary\x1c' },
+      ],
+      { dropEcho: 'summary\x1f' },
+    );
+    expect(turns).toEqual([{ role: 'user', content: '\ufeff' }]);
+  });
+
+  it('callerTurns skips a turn that is only separators and keeps a byte order mark', () => {
+    expect(
+      callerTurns([
+        { role: 'user', content: '\x1c\x1d' },
+        { role: 'user', content: '\ufeff' },
+      ]),
+    ).toEqual(['\ufeff']);
   });
 });

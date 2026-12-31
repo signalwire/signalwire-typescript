@@ -2,17 +2,25 @@
  * PostPrompt - post-prompt normalization.
  *
  * One conversation can run over voice and over text chat, and both engines
- * deliver "the post-prompt", but not in the same shape. This module absorbs
- * the differences, so an application sees one result whichever engine
- * finished the conversation.
+ * deliver "the post-prompt". Chat sends the voice product's field names
+ * (`raw_call_log`, `SWMLVars.userVariables`, `post_prompt_data.parsed`), but
+ * the two still differ, and a chat payload may carry only chat's older
+ * fields. This module absorbs that, so an application sees one result
+ * whichever engine finished the conversation.
  *
- * | field               | voice                               | chat                                  |
- * | ------------------- | ----------------------------------- | ------------------------------------- |
- * | `app_name`          | `"swml app"`                        | `"ai_chat"`                           |
- * | `conversation_id`   | absent                              | present at top level                  |
- * | full log            | `raw_call_log`                      | `raw_messages`                        |
- * | summary arrives as  | a `summarize_conversation` tool call | a bare `role: assistant` turn in `call_log` |
- * | `post_prompt_data`  | parsed object                       | `{ "raw": "```json ...```" }`         |
+ * | field              | voice                                | chat                                            |
+ * | ------------------ | ------------------------------------ | ----------------------------------------------- |
+ * | `app_name`         | `"swml app"`                         | `"ai_chat"`, or the SWML's `ai.params.app_name` |
+ * | `conversation_id`  | absent                               | present at top level                            |
+ * | full log           | `raw_call_log`                       | `raw_call_log`; older, `raw_messages` (trimmed) |
+ * | visitor data       | `SWMLVars.userVariables`             | `SWMLVars.userVariables`; older, `user_meta_data` |
+ * | summary arrives as | a `summarize_conversation` tool call | a bare `role: assistant` turn in `call_log`     |
+ * | `post_prompt_data` | parsed object                        | `raw`, `parsed`, maybe `substituted` (below)    |
+ *
+ * Chat's `post_prompt_data` holds `raw`, the model's answer as written;
+ * `parsed`, every JSON value found in it (`[]` for prose); and `substituted`,
+ * the text with the JSON taken out, when an object follows other text. An
+ * older chat payload carries only `{ "raw": "```json ...```" }`.
  *
  * `conversation_type` tells them apart on both. The voice engine also sends a
  * third `post_prompt_data` shape, the object wrapped in a list under `parsed`
@@ -24,6 +32,13 @@
  * here throws; the conversation that produced the input is already over.
  * Mirrors signalwire-python's `signalwire.core.post_prompt`.
  */
+
+import { _PY_SPACE, _pyStrip as pyStrip } from './PyCompat.js';
+
+// Whitespace as Python counts it (its strip() and re's \s), not as JS does:
+// U+001C to U+001F are whitespace and U+FEFF isn't.
+const FENCE_OPEN = new RegExp(`^\`\`\`[a-zA-Z]*[${_PY_SPACE}]*`);
+const FENCE_CLOSE = new RegExp(`[${_PY_SPACE}]*\`\`\`$`);
 
 /**
  * Roles that are actual dialogue. Everything else in a call log is machinery:
@@ -85,12 +100,15 @@ function present(value: unknown): boolean {
  * @returns The text without a surrounding code fence.
  */
 export function stripJsonFence(text: string): string {
-  let stripped = (text ?? '').trim();
+  let stripped = pyStrip(text ?? '');
   if (stripped.startsWith('```')) {
-    stripped = stripped.replace(/^```[a-zA-Z]*\s*/, '').replace(/\s*```$/, '');
+    stripped = stripped.replace(FENCE_OPEN, '').replace(FENCE_CLOSE, '');
   }
-  return stripped.trim();
+  return pyStrip(stripped);
 }
+
+/** `post_prompt_data` keys the engine adds itself, never the post-prompt's own. */
+const ENGINE_KEYS: ReadonlySet<string> = new Set(['raw', 'parsed', 'substituted']);
 
 /** The object inside a `{ parsed: [...] }` wrapper, if there is one. */
 function unwrapParsed(data: Record<string, unknown>): Record<string, unknown> | null {
@@ -116,14 +134,14 @@ export function parsePostPromptData(data: unknown): Record<string, unknown> {
   const unwrapped = unwrapParsed(data);
   if (unwrapped && Object.keys(unwrapped).length > 0) return unwrapped;
 
-  // Flat shape: real keys already present (anything but raw/parsed).
-  const flat = Object.fromEntries(
-    Object.entries(data).filter(([k]) => k !== 'raw' && k !== 'parsed'),
-  );
+  // Flat shape: real keys already present. raw, parsed and substituted are
+  // the engine's own: substituted is the text with its JSON taken out, so a
+  // prose answer with nothing parsed falls through to raw below.
+  const flat = Object.fromEntries(Object.entries(data).filter(([k]) => !ENGINE_KEYS.has(k)));
   if (Object.keys(flat).length > 0) return flat;
 
   const raw = data['raw'];
-  if (typeof raw !== 'string' || !raw.trim()) return {};
+  if (typeof raw !== 'string' || !pyStrip(raw)) return {};
   const unfenced = stripJsonFence(raw);
   let loaded: unknown;
   try {
@@ -160,7 +178,7 @@ export function dialogueTurns(
 ): DialogueTurn[] {
   if (!Array.isArray(callLog)) return [];
   const roles = opts.roles ?? DIALOGUE_ROLES;
-  const echo = (opts.dropEcho ?? '').trim();
+  const echo = pyStrip(opts.dropEcho ?? '');
   const out: DialogueTurn[] = [];
   for (const entry of callLog) {
     if (!isPlainObject(entry)) continue;
@@ -168,8 +186,8 @@ export function dialogueTurns(
     if (typeof role !== 'string' || !roles.includes(role)) continue;
     if (present(entry['tool_calls'])) continue;
     const content = entry['content'];
-    if (typeof content !== 'string' || !content.trim()) continue;
-    if (echo && content.trim() === echo) continue;
+    if (typeof content !== 'string' || !pyStrip(content)) continue;
+    if (echo && pyStrip(content) === echo) continue;
     out.push({ role, content });
   }
   return out;
@@ -241,7 +259,7 @@ export function callerTurns(
   for (const entry of callLog) {
     if (typeof entry !== 'object' || entry === null || entry['role'] !== 'user') continue;
     const content = (entry as Record<string, unknown>)['content'];
-    if (typeof content !== 'string' || !content.trim()) continue;
+    if (typeof content !== 'string' || !pyStrip(content)) continue;
     if (since !== undefined) {
       const stamp = (entry as Record<string, unknown>)['timestamp'];
       if (typeof stamp !== 'number' || stamp < since) continue;
