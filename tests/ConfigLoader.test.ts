@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { ConfigLoader } from '../src/ConfigLoader.js';
+import { ConfigLoader, _coerceConfigValues } from '../src/ConfigLoader.js';
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -172,5 +172,26 @@ describe("substituteVars coerces a result as the reference's substitute_vars doe
     ['１２', '１２'],
   ] as const)('%j gives %j', (text, expected) => {
     expect(new ConfigLoader().substituteVars(text)).toBe(expected);
+  });
+});
+
+describe('_coerceConfigValues keeps the depth limit substitute_vars has', () => {
+  const nest = (levels: number): unknown => {
+    let value: unknown = 'leaf';
+    for (let i = 0; i < levels; i++) value = { nested: value };
+    return value;
+  };
+
+  it('throws past ten levels, as getSection() and the reference do', () => {
+    expect(() => _coerceConfigValues(nest(10))).toThrow(
+      'Maximum variable substitution depth exceeded',
+    );
+    expect(() => new ConfigLoader().substituteVars(nest(10))).toThrow(
+      'Maximum variable substitution depth exceeded',
+    );
+  });
+
+  it('reads nine levels', () => {
+    expect(JSON.stringify(_coerceConfigValues(nest(9)))).toBe(JSON.stringify(nest(9)));
   });
 });

@@ -454,12 +454,16 @@ export function _configScalar(text: string): string | number | boolean {
  * {@link _configScalar}, without substituting `${VAR}` again: for a value a
  * file's load has already substituted.
  * @param value - The value (a string, object, array or primitive).
- * @param maxDepth - How deep to walk objects and arrays.
+ * @param maxDepth - How deep to walk objects and arrays, as `substituteVars`
+ *   limits it.
  * @returns The typed value.
+ * @throws Error past `maxDepth` levels, as `substituteVars` does.
  */
 export function _coerceConfigValues(value: unknown, maxDepth = 10): unknown {
+  if (maxDepth <= 0) {
+    throw new Error('Maximum variable substitution depth exceeded');
+  }
   if (typeof value === 'string') return _configScalar(value);
-  if (maxDepth <= 0) return value;
   if (Array.isArray(value)) return value.map((item) => _coerceConfigValues(item, maxDepth - 1));
   if (value !== null && typeof value === 'object') {
     // fromEntries defines each key as data, so a "__proto__" key stays a key.
