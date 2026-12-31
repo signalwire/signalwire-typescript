@@ -280,3 +280,42 @@ describe('SessionManager', () => {
     expect(sm.debugMode).toBe(false);
   });
 });
+
+describe("tool tokens in the reference's envelope (urlsafe base64, padded)", () => {
+  // The reference mints with base64.urlsafe_b64encode, which keeps the '='
+  // padding, and validates with urlsafe_b64decode, which refuses a token
+  // without it ("Incorrect padding"). Node's 'base64url' drops the padding,
+  // so two token lengths in three couldn't be read by the reference.
+
+  /** The reference's encoding of a token's text. */
+  const referenceEncoding = (text: string) =>
+    Buffer.from(text).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
+
+  it.each(['c', 'ca', 'cal', 'call-1234', 'a.b.c'])(
+    'keeps the padding, whatever the length: call id %j',
+    (callId) => {
+      const sm = new SessionManager(900, 'k');
+      const token = sm.generateToken('get_time', callId);
+      expect(token).toMatch(/^[A-Za-z0-9_-]*={0,2}$/);
+      expect(token.length % 4).toBe(0);
+      const text = Buffer.from(token, 'base64').toString();
+      expect(token).toBe(referenceEncoding(text));
+      expect(text.startsWith(`${callId}.get_time.`)).toBe(true);
+      expect(sm.validateToken(callId, 'get_time', token)).toBe(true);
+    },
+  );
+
+  it('createToolToken mints the same envelope', () => {
+    const token = new SessionManager(900, 'k').createToolToken('fn', 'c');
+    expect(token.endsWith('=')).toBe(true); // 'c' needs padding
+    expect(token.length % 4).toBe(0);
+  });
+
+  it('still accepts a token minted without padding, as earlier versions did', () => {
+    const sm = new SessionManager(900, 'k');
+    const padded = sm.generateToken('fn', 'c');
+    const unpadded = padded.replace(/=+$/, '');
+    expect(unpadded).not.toBe(padded);
+    expect(sm.validateToken('c', 'fn', unpadded)).toBe(true);
+  });
+});

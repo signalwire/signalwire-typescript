@@ -281,10 +281,10 @@ To call a secure tool by hand, request the SWML with `?call_id=<id>` and take th
 
 ### Token Format
 
-A token is the base64url encoding of five dot-separated fields:
+A token is the urlsafe base64 encoding of five dot-separated fields, with its `=` padding, as the Python SDK writes it. Validation also accepts a token without the padding:
 
 ```text
-base64url( callId.functionName.expiry.nonce.signature )
+urlsafe_base64( callId.functionName.expiry.nonce.signature )
 ```
 
 | Field          | Description                                                                                                                                    |

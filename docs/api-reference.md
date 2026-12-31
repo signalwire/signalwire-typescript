@@ -2748,7 +2748,7 @@ Import the class from the package root:
 import { SessionManager } from '@signalwire/sdk';
 ```
 
-`SessionManager` creates and checks the per-call tokens that secure SWAIG functions. A token is base64url of `callId.functionName.expiry.nonce.signature`, where the signature is an HMAC-SHA256 of the other fields. Validation needs no stored state, only the secret. It also keeps an in-memory metadata map per session.
+`SessionManager` creates and checks the per-call tokens that secure SWAIG functions. A token is urlsafe base64, with its `=` padding, of `callId.functionName.expiry.nonce.signature`, where the signature is an HMAC-SHA256 of the other fields. Validation needs no stored state, only the secret. It also keeps an in-memory metadata map per session.
 
 ### Constructor
 
