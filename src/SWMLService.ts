@@ -16,7 +16,7 @@ import type { HostAppRouter } from './web.js';
 import { cors } from 'hono/cors';
 import { basicAuth } from 'hono/basic-auth';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { corsOriginsFromEnv } from './SecurityUtils.js';
+import { corsOriginsFromEnv, _authSchemeParam } from './SecurityUtils.js';
 import { SwmlBuilder } from './SwmlBuilder.js';
 import { SchemaUtils } from './SchemaUtils.js';
 import { SslConfig } from './SslConfig.js';
@@ -1444,11 +1444,11 @@ export class SWMLService {
     // Auth is only enforced when credentials were explicitly provided or came
     // from the environment; auto-generated credentials are not enforced.
     if (!this.authCredentials || this.authSource === 'generated') return true;
-    const authHeader = headers['authorization'] ?? headers['Authorization'];
-    if (!authHeader || !authHeader.startsWith('Basic ')) return false;
+    const encoded = _authSchemeParam(headers['authorization'] ?? headers['Authorization'], 'Basic');
+    if (encoded === null) return false;
     let decoded: string;
     try {
-      decoded = Buffer.from(authHeader.slice(6), 'base64').toString('utf-8');
+      decoded = Buffer.from(encoded, 'base64').toString('utf-8');
     } catch {
       return false;
     }

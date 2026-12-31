@@ -56,6 +56,7 @@ import {
   redactUrl,
   isValidHostname,
   corsOriginsFromEnv,
+  _authSchemeParam,
 } from './SecurityUtils.js';
 import { SkillManager } from './skills/SkillManager.js';
 import type { SkillBase, SkillConfig } from './skills/SkillBase.js';
@@ -3253,11 +3254,11 @@ export class AgentBase extends SWMLService {
   private async checkAgentBasicAuth(headers: Record<string, string>): Promise<boolean> {
     const [user, pass] = this.basicAuthCreds;
     if (!user || !pass) return true;
-    const authHeader = headers['authorization'] ?? headers['Authorization'];
-    if (!authHeader || !authHeader.startsWith('Basic ')) return false;
+    const encoded = _authSchemeParam(headers['authorization'] ?? headers['Authorization'], 'Basic');
+    if (encoded === null) return false;
     let decoded: string;
     try {
-      decoded = Buffer.from(authHeader.slice(6), 'base64').toString('utf-8');
+      decoded = Buffer.from(encoded, 'base64').toString('utf-8');
     } catch {
       return false;
     }

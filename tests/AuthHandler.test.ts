@@ -135,3 +135,32 @@ describe('AuthHandler', () => {
     expect((result as { status: number }).status).toBe(401);
   });
 });
+
+describe('the auth scheme is matched without regard to case (RFC 7235)', () => {
+  // The reference's AuthHandler reads the header with FastAPI's HTTPBearer and
+  // HTTPBasic, which compare scheme.lower(); the served routes' basic-auth
+  // middleware here does the same.
+  const basic = (scheme: string, creds = 'admin:pass123') =>
+    `${scheme} ${Buffer.from(creds).toString('base64')}`;
+
+  it.each(['bearer', 'BEARER', 'bEaReR'])('accepts the %s scheme for a bearer token', async (s) => {
+    const auth = new AuthHandler({ bearerToken: 'tok' });
+    expect(await auth.validate({ authorization: `${s} tok` })).toBe(true);
+    expect(await auth.validate({ authorization: `${s} nope` })).toBe(false);
+  });
+
+  it.each(['basic', 'BASIC', 'bAsIc'])('accepts the %s scheme for basic auth', async (s) => {
+    const auth = new AuthHandler({ basicAuth: ['admin', 'pass123'] });
+    expect(await auth.validate({ authorization: basic(s) })).toBe(true);
+    expect(await auth.validate({ authorization: basic(s, 'admin:wrong') })).toBe(false);
+  });
+
+  it('still needs the space and the right scheme', async () => {
+    const auth = new AuthHandler({ basicAuth: ['admin', 'pass123'], bearerToken: 'tok' });
+    const encoded = Buffer.from('admin:pass123').toString('base64');
+    expect(await auth.validate({ authorization: `Basic${encoded}` })).toBe(false);
+    expect(await auth.validate({ authorization: `Bearer ${encoded}` })).toBe(false);
+    expect(await auth.validate({ authorization: 'Basic tok' })).toBe(false);
+    expect(await auth.validate({ authorization: 'Bearertok' })).toBe(false);
+  });
+});
