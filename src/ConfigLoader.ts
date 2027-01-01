@@ -394,8 +394,9 @@ export class ConfigLoader {
    * Recursively substitute `${VAR|default}` environment variables in any value.
    *
    * Walks strings, JSON objects and arrays; anything else is left as it is.
-   * Types each resulting string as the Python SDK does: see
-   * {@link _configScalar}.
+   * Types each resulting string as the Python SDK does: `"true"` / `"false"`
+   * in any case become booleans, and ASCII digits with at most one `.` become
+   * numbers, except digits past `Number.MAX_SAFE_INTEGER`, which stay text.
    *
    * @param value - The value to process (string, object, array, or primitive).
    * @param maxDepth - Maximum recursion depth to prevent infinite loops (default: 10).
