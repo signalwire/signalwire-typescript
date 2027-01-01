@@ -128,7 +128,7 @@
 <div class="tsd-comment tsd-typography"><p>JSON configuration file loader with environment variable interpolation and dot-notation access.</p>
 </div></section><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L15">src/ConfigLoader.ts:15</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L65">src/ConfigLoader.ts:65</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -181,7 +181,7 @@ the loader iterates in order and loads the first file that exists
 </div></li></ul></div>
 <h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">ConfigLoader</a></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L33">src/ConfigLoader.ts:33</a></li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L83">src/ConfigLoader.ts:83</a></li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Accessors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="accessors-1">Accessors<a href="#accessors-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -196,7 +196,7 @@ the loader iterates in order and loads the first file that exists
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span></h4><p>The array of config paths.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L56">src/ConfigLoader.ts:56</a></li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L106">src/ConfigLoader.ts:106</a></li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="methods-1">Methods<a href="#methods-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -206,7 +206,11 @@ the loader iterates in order and loads the first file that exists
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="get-1"><span class="tsd-kind-call-signature">get</span><span class="tsd-signature-symbol">&lt;</span><a class="tsd-signature-type tsd-kind-type-parameter" href="#gett">T</a> <span class="tsd-signature-symbol">=</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">path</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">defaultValue</span><span class="tsd-signature-symbol">?:</span> <a class="tsd-signature-type tsd-kind-type-parameter" href="#gett">T</a><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a class="tsd-signature-type tsd-kind-type-parameter" href="#gett">T</a><a href="#get-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Retrieve a configuration value using a dot-notation path (e.g. <code>'server.port'</code>).</p>
+<div class="tsd-comment tsd-typography"><p>Retrieve a configuration value using a dot-notation path (e.g.
+<code>'server.port'</code>, or <code>'list.0'</code> into an array), with <code>${VAR|default}</code>
+substituted into its strings. The result isn't typed: <code>&quot;${PORT|3000}&quot;</code>
+reads as the string <code>&quot;3000&quot;</code>. (<a href="#getsection" class="tsd-kind-method">getSection</a> types it, as the Python
+SDK's <code>get()</code> does.) Each name is one of an object's own keys.</p>
 </div>
 <section class="tsd-panel">
 <h4>Type Parameters</h4>
@@ -224,20 +228,22 @@ the loader iterates in order and loads the first file that exists
 <h4 class="tsd-returns-title">Returns <a class="tsd-signature-type tsd-kind-type-parameter" href="#gett">T</a></h4><p>The resolved value, or defaultValue if not found.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L187">src/ConfigLoader.ts:187</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L271">src/ConfigLoader.ts:271</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getconfig"><span>get<wbr/>Config</span><a href="#getconfig" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="getconfig-1"><span class="tsd-kind-call-signature">getConfig</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><a href="#getconfig-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Return a shallow copy of the entire configuration object. Canonical name,
-matching Python's <code>ConfigLoader.get_config()</code>.</p>
+<div class="tsd-comment tsd-typography"><p>Return a copy of the entire configuration object, with <code>${VAR|default}</code>
+substituted into its strings as <a href="#get" class="tsd-kind-method">get</a> substitutes them. Canonical
+name, matching Python's <code>ConfigLoader.get_config()</code>, which returns the
+file as written.</p>
 </div>
-<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span></h4><p>A copy of the top-level config data.</p>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span></h4><p>A copy of the config data.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L253">src/ConfigLoader.ts:253</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L353">src/ConfigLoader.ts:353</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getconfigfile"><span>get<wbr/>Config<wbr/>File</span><a href="#getconfigfile" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -250,7 +256,7 @@ matching Python's <code>ConfigLoader.get_config_file()</code>.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span></h4><p>The file path, or null if config was loaded from an object.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L262">src/ConfigLoader.ts:262</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L362">src/ConfigLoader.ts:362</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getsection"><span>get<wbr/>Section</span><a href="#getsection" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -268,7 +274,7 @@ matching Python's <code>ConfigLoader.get_config_file()</code>.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The configuration section as an object, or an empty object if not found.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L289">src/ConfigLoader.ts:289</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L389">src/ConfigLoader.ts:389</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="has"><span>has</span><a href="#has" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -286,7 +292,7 @@ matching Python's <code>ConfigLoader.get_config_file()</code>.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">boolean</span></h4><p>True if the path resolves to a defined value.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L234">src/ConfigLoader.ts:234</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L342">src/ConfigLoader.ts:342</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="hasconfig"><span>has<wbr/>Config</span><a href="#hasconfig" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -305,7 +311,7 @@ the correct semantic for the TS API surface.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">boolean</span></h4><p>True if configuration data exists (from file or object).</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L280">src/ConfigLoader.ts:280</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L380">src/ConfigLoader.ts:380</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="interpolateenvvars"><span>interpolate<wbr/>Env<wbr/>Vars</span><a href="#interpolateenvvars" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -323,14 +329,19 @@ the correct semantic for the TS API surface.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><p>The string with all env var references resolved.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L425">src/ConfigLoader.ts:425</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L512">src/ConfigLoader.ts:512</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="load"><span>load</span><a href="#load" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="load-1"><span class="tsd-kind-call-signature">load</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">filePath</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">this</span><a href="#load-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Load configuration from a JSON file, performing <code>${VAR|default}</code> env var interpolation on the raw text.</p>
+<div class="tsd-comment tsd-typography"><p>Load configuration from a JSON file, as written. <code>${VAR|default}</code> is
+substituted into the values <a href="#get" class="tsd-kind-method">get</a>, <a href="#getsection" class="tsd-kind-method">getSection</a> and the other
+readers return, after the JSON is parsed, as the Python SDK does, so a
+value can hold any character. A placeholder outside a JSON string
+(<code>&quot;port&quot;: ${PORT}</code>) isn't JSON; it is still read, by substituting it into
+the file's text first, with a <code>DeprecationWarning</code>.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -339,9 +350,14 @@ the correct semantic for the TS API surface.</p>
 <div class="tsd-comment tsd-typography"><p>Path to the JSON config file.</p>
 </div></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">this</span></h4><p>This instance for chaining.</p>
-<aside class="tsd-sources">
+
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error when the file doesn't exist, and SyntaxError when it isn't
+JSON.</p>
+</div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L65">src/ConfigLoader.ts:65</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L122">src/ConfigLoader.ts:122</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="loadfromobject"><span>load<wbr/>From<wbr/>Object</span><a href="#loadfromobject" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -359,7 +375,7 @@ the correct semantic for the TS API surface.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">this</span></h4><p>This instance for chaining.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L414">src/ConfigLoader.ts:414</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L501">src/ConfigLoader.ts:501</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="mergewithenv"><span>merge<wbr/>With<wbr/>Env</span><a href="#mergewithenv" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -382,7 +398,7 @@ Mirrors Python's <code>merge_with_env</code> in
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span></h4><p>Merged configuration dictionary.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L353">src/ConfigLoader.ts:353</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L440">src/ConfigLoader.ts:440</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="set"><span>set</span><a href="#set" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -403,7 +419,7 @@ Mirrors Python's <code>merge_with_env</code> in
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">this</span></h4><p>This instance for chaining.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L210">src/ConfigLoader.ts:210</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L318">src/ConfigLoader.ts:318</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="substitutevars"><span>substitute<wbr/>Vars</span><a href="#substitutevars" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -411,8 +427,10 @@ Mirrors Python's <code>merge_with_env</code> in
 <div class="tsd-signature tsd-anchor-link" id="substitutevars-1"><span class="tsd-kind-call-signature">substituteVars</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">value</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">maxDepth</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span><a href="#substitutevars-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Recursively substitute <code>${VAR|default}</code> environment variables in any value.</p>
-<p>Walks strings, objects, and arrays. Coerces result strings to boolean
-(<code>&quot;true&quot;</code> / <code>&quot;false&quot;</code>) or number when appropriate.</p>
+<p>Walks strings, JSON objects and arrays; anything else is left as it is.
+Types each resulting string as the Python SDK does: <code>&quot;true&quot;</code> / <code>&quot;false&quot;</code>
+in any case become booleans, and ASCII digits with at most one <code>.</code> become
+numbers, except digits past <code>Number.MAX_SAFE_INTEGER</code>, which stay text.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -426,7 +444,7 @@ Mirrors Python's <code>merge_with_env</code> in
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">unknown</span></h4><p>The value with all environment variables substituted.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L307">src/ConfigLoader.ts:307</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L407">src/ConfigLoader.ts:407</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="findconfigfile"><code class="tsd-tag">Static</code><span>find<wbr/>Config<wbr/>File</span><a href="#findconfigfile" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -449,7 +467,7 @@ Returns the first found path string or null.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span></h4><p>Path to the first config file found, or null.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L113">src/ConfigLoader.ts:113</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L193">src/ConfigLoader.ts:193</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="search"><code class="tsd-tag">Static</code><span>search</span><a href="#search" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -475,7 +493,7 @@ Returns the first found path string or null.</p>
 <h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">ConfigLoader</a> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span></h4><p>A loaded ConfigLoader if found, or null if the file does not exist in any search path.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/662637b7b9e812fb7f0ae0adaa1fc3a8a9ed7985/src/ConfigLoader.ts#L88">src/ConfigLoader.ts:88</a></li></ul></aside></div></li></ul></section></section></details></div>
+<li>Defined in <a href="https://github.com/signalwire/signalwire-typescript/blob/3a3a3136eac2725aeb9de3937b4649ab854215a8/src/ConfigLoader.ts#L168">src/ConfigLoader.ts:168</a></li></ul></aside></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
