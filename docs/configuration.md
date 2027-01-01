@@ -288,12 +288,18 @@ const config3 = new ConfigLoader(['./agent.local.json', './agent.json']);
 
 ### Environment Variable Substitution
 
-`load()` replaces every `${VAR}` and `${VAR|default}` in the file's text before it parses the JSON:
+`load()` parses the file as written. Each reader (`get()`, `getSection()`, `getConfig()` and `mergeWithEnv()`) replaces every `${VAR}` and `${VAR|default}` in the strings it returns, once:
 
 - `${VAR}` becomes the value of `VAR`, or an empty string if `VAR` is unset.
 - `${VAR|default}` becomes the value of `VAR`, or `default` if `VAR` is unset.
 
-The substitution happens in the raw text, so the result is still a string when the placeholder was inside quotes. In the earlier example, `service.port` is the string `"3000"`. A value containing a double quote or a backslash breaks the JSON. `getSection()` and `substituteVars()` substitute into values instead, and turn `"true"`, `"false"` and numeric strings into booleans and numbers.
+The substitution happens after the JSON is parsed, so a value can hold any character, a Windows path's backslashes included, and an escape such as `\n` in a variable stays two characters. Keys aren't substituted.
+
+`getSection()` and `mergeWithEnv()` also type the result, as the Python SDK's readers do: `"true"` and `"false"`, in any case, become booleans, and ASCII digits, with at most one `.`, become numbers. Digits past what a number holds exactly stay a string. `get()` and `getConfig()` return the substituted text without typing it. The SDK reads its own sections with `getSection()`, so in the earlier example, the agent's port is the number `3000`.
+
+Basic-auth credentials are substituted but not typed, so a password of digits, or one with a leading zero, stays as written.
+
+A placeholder outside a JSON string, such as `"port": ${PORT}`, isn't JSON. The SDK still reads such a file by substituting into its text first, as earlier versions did, with a `DeprecationWarning`. Put the placeholder in quotes instead.
 
 ### Search Paths
 
@@ -328,8 +334,9 @@ Use dot-separated paths to read and write nested values:
 ```typescript
 const config = new ConfigLoader('./config/agent.json');
 
-// Read nested values with optional defaults
-const port = config.get<number>('server.port', 3000);
+// Read nested values with optional defaults; get() doesn't type a
+// substituted value, so "${PORT|3000}" reads as the string "3000"
+const port = Number(config.get('server.port', 3000));
 const agentName = config.get<string>('agent.name', 'default-agent');
 
 // Check existence
@@ -340,7 +347,7 @@ if (config.has('auth.password')) {
 // Write nested values (intermediate objects created automatically)
 config.set('agent.temperature', 0.7);
 
-// Get a shallow copy of the whole config
+// Get a copy of the whole config, with values substituted
 const all = config.getConfig();
 
 // Get one top-level section, with values substituted and typed

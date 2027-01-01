@@ -951,7 +951,7 @@ setPostPromptLlmParams(params: Record<string, unknown>): this
 
 #### `enableDebugEvents(level?)`
 
-Emit `debug_webhook_url` (this agent's `/debug_events` endpoint) and `debug_webhook_level` (default `1`) on the AI verb.
+Emit `debug_webhook_url` (this agent's `/debug_events` endpoint) and `debug_webhook_level` (default `1`) in the AI verb's `params`.
 
 <!-- snippet: no-compile API signature / type reference, not runnable code -->
 ```ts
@@ -3361,7 +3361,7 @@ Import the class from the package root:
 import { ConfigLoader } from '@signalwire/sdk';
 ```
 
-`ConfigLoader` loads a JSON file after replacing `${VAR}` and `${VAR|default}` with environment values. An unset variable with no default becomes an empty string.
+`ConfigLoader` loads a JSON file. Its readers replace `${VAR}` and `${VAR|default}` in the strings they return with environment values, once. An unset variable with no default becomes an empty string. `getSection()`, `mergeWithEnv()` and `substituteVars()` also type a `"true"`, `"false"` or numeric result, as the Python SDK does; `get()` and `getConfig()` don't.
 
 #### Constructor
 
@@ -3383,21 +3383,21 @@ constructor(filePaths?: string | string[])
 
 | Method | Signature | Returns | Description |
 |--------|-----------|---------|-------------|
-| `load` | `(filePath: string)` | `this` | Load a file. Throws when it doesn't exist. |
+| `load` | `(filePath: string)` | `this` | Load a file as written. Throws when it doesn't exist or isn't JSON. |
 | `loadFromObject` | `(obj: Record<string, unknown>)` | `this` | Use an object as the configuration |
-| `get` | `<T>(path: string, defaultValue?: T)` | `T` | Value at a dotted path, such as `'server.port'` |
+| `get` | `<T>(path: string, defaultValue?: T)` | `T` | Value at a dotted path, such as `'server.port'` or `'list.0'`, with variables substituted and not typed |
 | `set` | `(path: string, value: unknown)` | `this` | Set a value at a dotted path |
 | `has` | `(path: string)` | `boolean` | Whether a dotted path exists |
-| `getSection` | `(section: string)` | `Record<string, unknown>` | A top-level section with variables substituted, or `{}` |
+| `getSection` | `(section: string)` | `Record<string, unknown>` | A top-level section with variables substituted and typed, or `{}` |
 | `substituteVars` | `(value: unknown, maxDepth?: number)` | `unknown` | Substitute variables in any value |
 | `mergeWithEnv` | `(envPrefix?: string)` | `Record<string, unknown>` | The configuration plus environment variables with the prefix (default `'SWML_'`) that aren't already set |
 | `interpolateEnvVars` | `(input: string)` | `string` | Substitute variables in a string |
-| `getConfig` | `()` | `Record<string, unknown>` | A shallow copy of the configuration |
+| `getConfig` | `()` | `Record<string, unknown>` | A copy of the configuration, with variables substituted and not typed |
 | `getConfigFile` | `()` | `string \| null` | Absolute path of the loaded file |
 | `hasConfig` | `()` | `boolean` | Whether a file or object was loaded |
 | `configPaths` | (getter) | `string[]` | The paths passed to the constructor |
 
-`get()` and `set()` ignore paths that contain `__proto__`, `constructor` or `prototype`.
+`get()` and `has()` follow only a value's own keys. `get()`, `has()` and `set()` ignore paths that contain `__proto__`, `constructor` or `prototype`.
 
 ### Logger
 

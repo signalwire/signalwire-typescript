@@ -244,7 +244,7 @@ The `amazon_bedrock` verb carries these keys:
 | `post_prompt` | Present when a post-prompt is set |
 | `post_prompt_url` | Present when a post-prompt is set |
 
-`SWAIG`, `params` and `global_data` are always present, as empty objects when there's nothing to send. `post_prompt` and `post_prompt_url` appear only when the agent has a post-prompt.
+`SWAIG`, `params` and `global_data` are always present, as empty objects when there's nothing to send. `post_prompt` and `post_prompt_url` appear only when the agent has a post-prompt. `enableDebugEvents()` sets `debug_webhook_url` and `debug_webhook_level` in `params`, as it does for the `ai` verb.
 
 ## What the amazon_bedrock verb leaves out
 
@@ -255,7 +255,6 @@ The `amazon_bedrock` verb carries these keys:
 | `addHint()`, `addHints()`, `addPatternHint()`, and skills that add hints | `hints` |
 | `addLanguage()` | `languages` |
 | `addPronunciation()`, `setPronunciations()` | `pronounce` |
-| `enableDebugEvents()` | `debug_webhook_url`, `debug_webhook_level` |
 | `setMultilingual()` | `multilingual` |
 | `defineContexts()` | `contexts`, in the prompt |
 

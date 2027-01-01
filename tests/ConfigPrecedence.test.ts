@@ -63,6 +63,17 @@ describe('constructor arguments and the config file', () => {
   });
 });
 
+describe("the config file's service section, substituted after parsing", () => {
+  it('types a port from a variable, as the reference does', () => {
+    const agent = new AgentBase({
+      name: 'a',
+      configFile: configFile({ service: { port: '${CFG_T_UNSET_PORT|4000}' } }),
+      basicAuth: ['u', 'p'],
+    });
+    expect(agent.port).toBe(4000);
+  });
+});
+
 describe('basic auth credential source', () => {
   const auth = (user: string, password: string) => ({
     security: { auth: { basic: { user, password } } },

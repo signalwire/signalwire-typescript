@@ -1,6 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { ConfigLoader, _coerceConfigValues } from '../src/ConfigLoader.js';
-import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { ConfigLoader } from '../src/ConfigLoader.js';
+import { _resetDeprecationWarnings } from '../src/Deprecation.js';
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const TEST_DIR = join(process.cwd(), '__config_test_tmp__');
@@ -175,23 +177,165 @@ describe("substituteVars coerces a result as the reference's substitute_vars doe
   });
 });
 
-describe('_coerceConfigValues keeps the depth limit substitute_vars has', () => {
+describe('substitution depth', () => {
   const nest = (levels: number): unknown => {
     let value: unknown = 'leaf';
     for (let i = 0; i < levels; i++) value = { nested: value };
     return value;
   };
 
-  it('throws past ten levels, as getSection() and the reference do', () => {
-    expect(() => _coerceConfigValues(nest(10))).toThrow(
-      'Maximum variable substitution depth exceeded',
-    );
+  it('getSection() throws past ten levels, as the reference does', () => {
+    const config = new ConfigLoader().loadFromObject({ top: nest(10) });
+    expect(() => config.getSection('top')).toThrow('Maximum variable substitution depth exceeded');
     expect(() => new ConfigLoader().substituteVars(nest(10))).toThrow(
       'Maximum variable substitution depth exceeded',
     );
   });
 
-  it('reads nine levels', () => {
-    expect(JSON.stringify(_coerceConfigValues(nest(9)))).toBe(JSON.stringify(nest(9)));
+  it('getSection() reads nine levels', () => {
+    const config = new ConfigLoader().loadFromObject({ top: nest(9) });
+    expect(JSON.stringify(config.getSection('top'))).toBe(JSON.stringify(nest(9)));
+  });
+
+  it('get() and getConfig() read a config nested any depth, such as an embedded SWML document', () => {
+    const config = new ConfigLoader().loadFromObject({ top: nest(30), port: 1 });
+    expect(JSON.stringify(config.get('top'))).toBe(JSON.stringify(nest(30)));
+    expect(JSON.stringify(config.getConfig())).toBe(JSON.stringify({ top: nest(30), port: 1 }));
+  });
+
+  it('get() and getConfig() return an object that refers to itself', () => {
+    const loop: Record<string, unknown> = { name: 'loop' };
+    loop['self'] = loop;
+    const config = new ConfigLoader().loadFromObject({ loop });
+    const value = config.get<Record<string, unknown>>('loop');
+    expect(value['name']).toBe('loop');
+    expect(value['self']).toBe(loop);
+    expect(() => config.getConfig()).not.toThrow();
+  });
+
+  it('keeps a "__proto__" key as a key', () => {
+    const config = new ConfigLoader().loadFromObject(
+      JSON.parse('{"top": {"__proto__": {"polluted": "${CFG_T_UNSET|yes}"}}}') as Record<
+        string,
+        unknown
+      >,
+    );
+    const top = config.get<Record<string, unknown>>('top');
+    expect(Object.keys(top)).toEqual(['__proto__']);
+    expect((top as { polluted?: unknown }).polluted).toBeUndefined();
+    expect(Object.getPrototypeOf(top)).toBe(Object.prototype);
+    const section = config.getSection('top');
+    expect(Object.keys(section)).toEqual(['__proto__']);
+    expect(Object.getPrototypeOf(section)).toBe(Object.prototype);
+  });
+});
+
+describe('${VAR} substituted into parsed values, as the reference does', () => {
+  let dir: string;
+  const VARS = ['CFG_T_PATH', 'CFG_T_PASS', 'CFG_T_A', 'CFG_T_B'];
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'sw-cfg-'));
+    _resetDeprecationWarnings();
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    for (const name of VARS) delete process.env[name];
+  });
+
+  function write(text: string): string {
+    const path = join(dir, 'config.json');
+    writeFileSync(path, text);
+    return path;
+  }
+
+  it('keeps a backslash or a double quote in a value', () => {
+    process.env['CFG_T_PATH'] = 'C:\\certs\\a.pem';
+    process.env['CFG_T_PASS'] = 'a"b\\c';
+    const config = new ConfigLoader(
+      write(JSON.stringify({ cert: '${CFG_T_PATH}', pass: '${CFG_T_PASS}' })),
+    );
+    expect(config.get('cert')).toBe('C:\\certs\\a.pem');
+    expect(config.get('pass')).toBe('a"b\\c');
+  });
+
+  it("types a value getSection() returns, as the reference's get() does; get() doesn't", () => {
+    const config = new ConfigLoader(
+      write(JSON.stringify({ svc: { port: '${CFG_T_UNSET|8080}', on: '${CFG_T_UNSET|TRUE}' } })),
+    );
+    expect(config.get('svc')).toEqual({ port: '8080', on: 'TRUE' });
+    expect(config.getSection('svc')).toEqual({ port: 8080, on: true });
+  });
+
+  it('substitutes values once, in every reader', () => {
+    process.env['CFG_T_A'] = '${CFG_T_B}';
+    process.env['CFG_T_B'] = 'x';
+    const config = new ConfigLoader(write(JSON.stringify({ s: { v: '${CFG_T_A}' } })));
+    expect(config.get('s.v')).toBe('${CFG_T_B}');
+    expect(config.getSection('s')).toEqual({ v: '${CFG_T_B}' });
+    expect(config.getConfig()).toEqual({ s: { v: '${CFG_T_B}' } });
+    expect(config.mergeWithEnv('CFG_T_NONE_')).toEqual({ s: { v: '${CFG_T_B}' } });
+  });
+
+  it("doesn't substitute keys", () => {
+    const config = new ConfigLoader(
+      write(JSON.stringify({ '${CFG_T_UNSET|k}': '${CFG_T_UNSET|v}' })),
+    );
+    expect(config.getConfig()).toEqual({ '${CFG_T_UNSET|k}': 'v' });
+  });
+
+  it("finds only the file's own keys, into objects and arrays", () => {
+    const config = new ConfigLoader(write('{"a": {}, "list": [{"b": 1}]}'));
+    expect(config.get('toString', 'none')).toBe('none');
+    expect(config.get('a.constructor', 'none')).toBe('none');
+    expect(config.has('a.constructor')).toBe(false);
+    expect(config.get('list.0.b')).toBe(1);
+    expect(config.has('list.0')).toBe(true);
+  });
+
+  it('leaves an object that JSON has no form for as it is', () => {
+    const when = new Date(0);
+    const config = new ConfigLoader().loadFromObject({ when, map: new Map([['k', 'v']]) });
+    expect(config.get('when')).toBe(when);
+    expect(config.get('map')).toBeInstanceOf(Map);
+    expect(config.getSection('when')).toBe(when);
+  });
+
+  it('keeps digits a number would round as text', () => {
+    const config = new ConfigLoader().loadFromObject({
+      s: { id: '12345678901234567890', n: '42' },
+    });
+    expect(config.getSection('s')).toEqual({ id: '12345678901234567890', n: 42 });
+  });
+
+  it('keeps a backslash as written, where the text substitution read \\n as a newline', () => {
+    process.env['CFG_T_PATH'] = 'C:\\new\\tls.pem';
+    const config = new ConfigLoader(write(JSON.stringify({ cert: '${CFG_T_PATH}' })));
+    expect(config.get('cert')).toBe('C:\\new\\tls.pem');
+  });
+
+  it('still reads a placeholder outside a JSON string, with a deprecation warning', () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+    try {
+      process.env['CFG_T_PASS'] = 'ab${cd}ef';
+      const config = new ConfigLoader(
+        write('{"port": ${CFG_T_UNSET|3000}, "pass": "${CFG_T_PASS}"}'),
+      );
+      expect(config.get('port')).toBe(3000);
+      // A placeholder inside a string is substituted once, by the reader
+      expect(config.get('pass')).toBe('ab${cd}ef');
+      expect(config.getConfig()).toEqual({ port: 3000, pass: 'ab${cd}ef' });
+      new ConfigLoader(write('{"port": ${CFG_T_UNSET|3000}}'));
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toMatch(/outside a JSON string is deprecated/);
+      expect(warn.mock.calls[0]![1]).toMatchObject({ type: 'DeprecationWarning' });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('throws for a file that is not JSON either way', () => {
+    expect(() => new ConfigLoader(write('{"a": }'))).toThrow(SyntaxError);
   });
 });

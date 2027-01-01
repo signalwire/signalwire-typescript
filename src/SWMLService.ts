@@ -20,7 +20,7 @@ import { corsOriginsFromEnv, _authSchemeParam } from './SecurityUtils.js';
 import { SwmlBuilder } from './SwmlBuilder.js';
 import { SchemaUtils } from './SchemaUtils.js';
 import { SslConfig } from './SslConfig.js';
-import { ConfigLoader, _coerceConfigValues } from './ConfigLoader.js';
+import { ConfigLoader } from './ConfigLoader.js';
 import { _pyInt as pyInt, _pyRepr as pyRepr, _pyTruthy as pyTruthy } from './PyCompat.js';
 import { getLogger, Logger } from './Logger.js';
 import {
@@ -239,11 +239,9 @@ export class SecurityConfig {
       // Config file load failures are non-fatal
       return;
     }
-    // As the reference reads it: "true"/"false" and digit strings typed. The
-    // file's load substituted ${VAR} already; getSection() would substitute
-    // a second time.
-    const raw = loader.get('security');
-    const section = isRecord(raw) ? (_coerceConfigValues(raw) as Record<string, unknown>) : {};
+    // As the reference reads it (get_section): ${VAR} substituted, and
+    // "true"/"false" and digit strings typed
+    const section = loader.getSection('security');
 
     const legacy = section['ssl'];
     if (isRecord(legacy)) {
@@ -285,9 +283,13 @@ export class SecurityConfig {
     // `security.auth.basic` is the reference's key; `security.basicAuth` is
     // this SDK's earlier spelling, still read. The config file takes
     // precedence over the environment.
+    // Credentials are text: get() substitutes ${VAR} without typing the
+    // result, so a password of digits, or with a leading zero, stays as
+    // written. (The reference would make "12345" an int, which no request
+    // matches.)
     for (const key of ['security.basicAuth', 'security.auth.basic']) {
-      const auth = loader.get(key) as Record<string, unknown> | undefined;
-      if (!auth || typeof auth !== 'object') continue;
+      const auth = loader.get(key);
+      if (!isRecord(auth)) continue;
       // An empty value sets nothing: an empty password would otherwise
       // erase a working one from the environment and leave the service
       // with no configured credentials.

@@ -447,26 +447,29 @@ export class WebService {
 
   private _extractServiceConfig(loader: ConfigLoader): ReturnType<WebService['_loadConfig']> {
     const result: ReturnType<WebService['_loadConfig']> = {};
+    // Substituted and typed, as the reference reads it (get_section), so
+    // "${CORS|false}" is false rather than a string that reads as true
+    const service = loader.getSection('service');
 
-    const port = loader.get<number>('service.port');
+    const port = service['port'];
     if (port !== undefined) result.port = Number(port);
 
-    const dirs = loader.get<Record<string, string>>('service.directories');
-    if (dirs && typeof dirs === 'object') result.directories = dirs;
+    const dirs = service['directories'];
+    if (dirs && typeof dirs === 'object') result.directories = dirs as Record<string, string>;
 
-    const browsing = loader.get<boolean>('service.enableDirectoryBrowsing');
+    const browsing = service['enableDirectoryBrowsing'];
     if (browsing !== undefined) result.enableDirectoryBrowsing = Boolean(browsing);
 
-    const maxSize = loader.get<number>('service.maxFileSize');
+    const maxSize = service['maxFileSize'];
     if (maxSize !== undefined) result.maxFileSize = Number(maxSize);
 
-    const allowed = loader.get<string[]>('service.allowedExtensions');
-    if (Array.isArray(allowed)) result.allowedExtensions = allowed;
+    const allowed = service['allowedExtensions'];
+    if (Array.isArray(allowed)) result.allowedExtensions = allowed as string[];
 
-    const blocked = loader.get<string[]>('service.blockedExtensions');
-    if (Array.isArray(blocked)) result.blockedExtensions = blocked;
+    const blocked = service['blockedExtensions'];
+    if (Array.isArray(blocked)) result.blockedExtensions = blocked as string[];
 
-    const corsEnabled = loader.get<boolean>('service.enableCors');
+    const corsEnabled = service['enableCors'];
     if (corsEnabled !== undefined) result.enableCors = Boolean(corsEnabled);
 
     return result;

@@ -3,6 +3,50 @@
 All notable changes to `@signalwire/sdk` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## 3.20.1 (2027-01-01)
+
+### Changed
+
+- `ConfigLoader` substitutes `${VAR}` into values after parsing the file, not
+  into its text before. A variable's value is used as it is: an escape such
+  as `\n` in it stays two characters, where the JSON parser used to decode
+  it, and a value's quotes and backslashes no longer break the file.
+  `getConfig()` returns a deep copy, with values substituted as before.
+- An agent reads its config file's `service` section, and a `WebService` its
+  own, with `getSection()`, as the Python SDK does, so `"${PORT|3000}"` is
+  the number `3000` and `"${CORS|false}"` is `false`. A `WebService` read
+  `"false"` as true.
+
+### Fixed
+
+- A config file whose `${VAR}` value holds a backslash (any Windows path) or
+  a double quote loads. Such a file didn't parse, and the service fell back
+  to its defaults, TLS off included. A placeholder outside a JSON string
+  (`"port": ${PORT}`) is still read, with a `DeprecationWarning`. Basic-auth
+  credentials stay text, so a password of digits or with a leading zero is
+  kept as written.
+- `ConfigLoader.getSection()` substituted a value twice, so a variable whose
+  value held `${...}` was expanded again. Every reader substitutes once.
+- `ConfigLoader.getSection()` and `substituteVars()` keep digits a number
+  can't hold exactly as a string, rather than rounding them, and leave a
+  `Date`, `Map` or other non-JSON object as it is.
+- `ConfigLoader.get()` and `has()` follow only a value's own keys
+  (`get('toString')` gave a function), `has()` is false for a path through
+  `__proto__` or `constructor`, as `get()` already ignored one, and
+  `substituteVars()` keeps a `"__proto__"` key as a key.
+- `enableDebugEvents()` puts `debug_webhook_url` and `debug_webhook_level` in
+  the AI params, where the platform reads them, as the Python SDK does. At
+  the top of the `ai` verb they were ignored, so no debug event was sent.
+  The webhook carries the agent's SWAIG query params, as its other webhooks
+  do, and a `BedrockAgent` keeps them in its params.
+- The `answer`, `record_call` and `set` verbs an agent renders are checked
+  against the schema, as the Python SDK checks them, so a bad `recordFormat`
+  throws rather than sending SWML the platform refuses.
+- The `custom-path`, `multi-agent`, `multi-endpoint` and
+  `swmlservice_ai_sidecar` examples honour `$PORT`.
+- Comments, docs and tests describe what the platform does, without naming
+  how it is built; lint now checks for it.
+
 ## 3.20.0 (2027-01-01)
 
 Parity with signalwire-python 3.20.0.
@@ -1337,7 +1381,7 @@ changes break existing code; see Changed (breaking) and Notes for upgraders.
   request."}`.
 - swaig-test's DataMap simulator followed webhook redirects with browser
   rules: at most 10, and a POST turned into a bodyless GET after a 301, 302
-  or 303. It now follows them as the platform's curl does: up to 15, and a
+  or 303. It now follows them as the platform does: up to 15, and a
   POST is sent again with its body. Every hop is still checked for private
   addresses, and credentials are still dropped on a change of origin.
 - swaig-test's DataMap simulator read `${meta_data.x}` from the function's
@@ -1348,7 +1392,7 @@ changes break existing code; see Changed (breaking) and Notes for upgraders.
 - swaig-test's DataMap simulator reported `http_code` 0 when a webhook
   request failed after a redirect, such as a redirect loop past the limit or
   a redirect target that doesn't connect. It now reports the last status it
-  received, as the platform's curl does, and 0 only when no response came
+  received, as the platform does, and 0 only when no response came
   back.
 - `swaig-test --custom-data` now reaches DataMap functions as the call data
   the platform adds, such as `global_data` and `prompt_vars`. Before, a

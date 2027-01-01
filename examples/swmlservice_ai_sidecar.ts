@@ -34,7 +34,8 @@ class SalesSidecar extends SWMLService {
       name: 'sales-sidecar',
       route: '/sales-sidecar',
       host: opts.host ?? '0.0.0.0',
-      port: opts.port ?? 3000,
+      // $PORT when it's set, otherwise 3000
+      port: opts.port ?? parseInt(process.env['PORT'] ?? '3000', 10),
       basicAuth: [
         process.env['SWML_BASIC_AUTH_USER'] ?? 'user',
         process.env['SWML_BASIC_AUTH_PASSWORD'] ?? 'pass',

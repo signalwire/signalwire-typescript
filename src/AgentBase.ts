@@ -521,7 +521,8 @@ export class AgentBase extends SWMLService {
     if (opts.configFile) {
       try {
         const loader = new ConfigLoader(opts.configFile);
-        serviceConfig = loader.get<Record<string, unknown>>('service') ?? {};
+        // Substituted and typed, as the reference reads it: a port is a number
+        serviceConfig = loader.getSection('service');
       } catch {
         // Config file not found or invalid — continue with constructor args
       }
@@ -3548,22 +3549,17 @@ export class AgentBase extends SWMLService {
     }
 
     // ── PHASE 2: Answer verb ──
-    // Internally-assembled trusted verb — skip the schema pass (its shape is
-    // fixed by the builder, and revalidating it on every render would pay the
-    // full-schema Ajv compile cost on the hot path). User-supplied verbs below
-    // still validate.
+    // Checked against the schema, as every verb the reference renders is
     if (this.autoAnswer) {
-      this.swmlBuilder.addVerb('answer', this.answerConfig, { skipValidation: true });
+      this.swmlBuilder.addVerb('answer', this.answerConfig);
     }
 
     // ── PHASE 3: Post-answer verbs ──
     if (this._recordCall) {
-      // Internally-assembled trusted verb — skip the schema pass (see PHASE 2).
-      this.swmlBuilder.addVerb(
-        'record_call',
-        { format: this.recordFormat, stereo: this.recordStereo },
-        { skipValidation: true },
-      );
+      this.swmlBuilder.addVerb('record_call', {
+        format: this.recordFormat,
+        stereo: this.recordStereo,
+      });
     }
     for (const [verb, config] of this.postAnswerVerbs) {
       this.swmlBuilder.addVerb(verb, config);
@@ -3628,17 +3624,18 @@ export class AgentBase extends SWMLService {
     ) {
       params['event_webhook_url'] = this.buildWebhookUrl('ai_events', { ...this.swaigQueryParams });
     }
+    // Debug events: the platform reads the webhook from the params
+    if (this.debugEventsEnabled) {
+      params['debug_webhook_url'] = this.buildWebhookUrl('debug_events', {
+        ...this.swaigQueryParams,
+      });
+      params['debug_webhook_level'] = this.debugEventsLevel;
+    }
     if (Object.keys(params).length) aiConfig['params'] = params;
     if (Object.keys(this.globalData).length) aiConfig['global_data'] = this.globalData;
     // The ai verb's own voice and fallback voice, after the rest, where Python puts them
     if (this.agentVoice !== null) aiConfig['voice'] = this.agentVoice;
     if (this.fallbackVoice !== null) aiConfig['fallback_voice'] = this.fallbackVoice;
-
-    // Debug events
-    if (this.debugEventsEnabled) {
-      aiConfig['debug_webhook_url'] = this.buildWebhookUrl('debug_events');
-      aiConfig['debug_webhook_level'] = this.debugEventsLevel;
-    }
 
     // Apply modifications from onSwmlRequest (Python equivalent: merge into AI verb config).
     // global_data is deep-merged; all other keys override AI config fields directly.
@@ -3656,19 +3653,13 @@ export class AgentBase extends SWMLService {
       }
     }
 
-    // The assembled ai verb may legitimately carry real SWML the bundled schema
-    // does not yet model (multilingual, SWAIG.mcp_servers, per-language
-    // engine/model/fillers, debug_webhook_url). It is built from typed builder
-    // inputs, not raw user config, so skip the closed-schema check here; the
-    // strict-render contract governs direct addVerb input, not trusted assembly.
     // The default voice, a SWML variable the ai verb reads, set just before it
     if (this.defaultVoice !== null) {
-      this.swmlBuilder.addVerb(
-        'set',
-        { default_voice: this.defaultVoice },
-        { skipValidation: true },
-      );
+      this.swmlBuilder.addVerb('set', { default_voice: this.defaultVoice });
     }
+    // The ai verb carries keys the platform reads that the bundled schema
+    // doesn't list yet (multilingual, voice, fallback_voice), so it isn't
+    // checked against it. It is built from typed builder inputs.
     this.swmlBuilder.addVerb('ai', aiConfig, { skipValidation: true });
 
     // ── PHASE 5: Post-AI verbs ──

@@ -17,6 +17,11 @@
  *      unnecessary, and examples are copied by users.
  *   4. An example `safe(...)` error-wrapper must be generic (`safe<T>`), so the
  *      wrapped call's result type survives to the call site.
+ *   5. Nothing the SDK ships or tests names how the platform is built: its
+ *      modules, source files, internal function or library names. Describe
+ *      the platform's behaviour instead ("as the platform prints it").
+ *   6. An example server doesn't hardcode its port: `$PORT` moves it, as it
+ *      moves the SDK's default.
  *
  * Run: `npx tsx scripts/check-ts-idioms.ts` (wired into run-ci's LINT gate).
  */
@@ -149,10 +154,101 @@ function checkGenericSafe(): void {
   }
 }
 
+// ── Check 6: example servers honour $PORT ─────────────────────────────────
+// A literal port in an agent's or server's options overrides the SDK's
+// `$PORT ?? 3000` default, so the example can't be moved off its port. Only
+// the agent examples serve; the REST and RELAY examples' ports are call
+// parameters (an RTP or SIP port), not a server's.
+const LITERAL_PORT = /\bport:\s*(?:[\w.?]+\s*(?:\?\?|\|\|)\s*)?\d+\b/;
+
+function checkExamplePorts(): void {
+  for (const root of ['examples']) {
+    for (const file of listTsFiles(root)) {
+      const lines = fs.readFileSync(file, 'utf-8').split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        if (LITERAL_PORT.test(lines[i])) {
+          violations.push(
+            `${file}:${i + 1}: hardcoded server port — use \`parseInt(process.env['PORT'] ?? '3000', 10)\` or leave it out. found: ${lines[i].trim()}`,
+          );
+        }
+      }
+    }
+  }
+}
+
+// ── Check 5: no platform internals ─────────────────────────────────────────
+// The public SDK says what the platform does, never how it is built. Product
+// names the REST API exposes (the FreeSWITCH connector) are not internals.
+const PLATFORM_INTERNALS = new RegExp(
+  [
+    '\\bmod_(openai|infrastructure|signalwire|sofia|dptools|commands|conference|event_socket|curl|http_cache|json_cdr)\\b',
+    '[sS]witchblade',
+    'JObject',
+    'swclt',
+    'prime-rails',
+    '\\bcheck_active\\b',
+    // not after a letter, so `_cjsonGet` counts and `specJson` doesn't
+    '(?<![A-Za-z])[cC][jJ][sS][oO][nN]',
+    'libcurl',
+    'CURLOPT_\\w+',
+    'CURLINFO_\\w+',
+    '\\bCURL_[A-Z_]+',
+    'curl_easy_\\w+',
+    'Curl_\\w+',
+    "\\bcurl's",
+    "platform'?s curl",
+    'as curl (does|follows|reports)',
+    '\\bSWITCH_[A-Z_]+',
+    '\\bswitch_(core|channel|event|url|regex|true|xml|ivr|log|mutex|thread|stream|file|buffer|caller|apr|api|rtp|media|frame|codec|hash)[a-z_]*',
+    "FreeSWITCH's",
+    // a C source file named in prose (`json.c`, "in url.cpp"), not `obj.c` in code
+    '`[a-z_]{3,}\\.(c|cpp)`',
+    '\\s\\([a-z_]{3,}\\.(c|cpp)\\)',
+    '\\b(in|from|see|of)\\s+[a-z_]{3,}\\.(c|cpp)\\b(?![.(\\[\\w])',
+    '\\b\\w+\\.(c|cpp|h):\\d+',
+    '\\b[A-Z]\\w+\\.cs\\b',
+  ].join('|'),
+);
+const INTERNALS_ROOTS = ['src', 'docs', 'tests', 'examples', 'rest', 'relay'];
+const INTERNALS_FILES = ['README.md', 'CHANGELOG.md', 'CLAUDE.md'];
+const TEXT_FILE = /\.(ts|mts|js|mjs|json|md|mdx|ya?ml|txt)$/;
+
+function listTextFiles(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name === 'dist') continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...listTextFiles(p));
+    else if (TEXT_FILE.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+function checkPlatformInternals(): void {
+  const files = [
+    ...INTERNALS_ROOTS.flatMap(listTextFiles),
+    ...INTERNALS_FILES.filter((f) => fs.existsSync(f)),
+  ];
+  for (const file of files) {
+    const lines = fs.readFileSync(file, 'utf-8').split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const found = PLATFORM_INTERNALS.exec(lines[i]);
+      if (found) {
+        violations.push(
+          `${file}:${i + 1}: names a platform internal (${found[0]}) — say what the platform does instead.`,
+        );
+      }
+    }
+  }
+}
+
 checkCallbackWidening();
 checkGeneratedIndexSig();
 checkDeadCasts();
 checkGenericSafe();
+checkPlatformInternals();
+checkExamplePorts();
 
 if (violations.length) {
   console.error(`check-ts-idioms: ${violations.length} violation(s):`);

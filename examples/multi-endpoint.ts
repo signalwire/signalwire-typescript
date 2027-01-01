@@ -73,7 +73,8 @@ techSupport.addLanguage({ name: 'English', code: 'en-US', voice: 'dave' });
 techSupport.setParam('temperature', 0.2);
 
 // --- Server ---
-const server = new AgentServer({ port: 3000 });
+// $PORT when it's set, otherwise 3000
+const server = new AgentServer({ port: parseInt(process.env['PORT'] ?? '3000', 10) });
 server.register(billing);
 server.register(techSupport);
 server.run();
