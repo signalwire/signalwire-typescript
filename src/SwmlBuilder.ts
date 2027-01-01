@@ -249,8 +249,8 @@ export class SwmlBuilder {
    *   WITHOUT schema validation. Used by AgentBase for the internally-assembled
    *   `ai` verb, whose config is built from already-typed builder inputs and may
    *   carry real, server-accepted SWML that the bundled schema does not yet model
-   *   (e.g. `multilingual`, `SWAIG.mcp_servers`, per-language engine/model/fillers,
-   *   `debug_webhook_url`). Validating it against the closed schema would raise on
+   *   (e.g. `multilingual`, `SWAIG.mcp_servers`, per-language engine/model/fillers).
+   *   Validating it against the closed schema would raise on
    *   those legitimate features — the strict-render contract is about rejecting
    *   MISSHAPEN direct `addVerb` input (unknown verb, misspelled/unknown key,
    *   wrong type), NOT about second-guessing trusted internal assembly. The
