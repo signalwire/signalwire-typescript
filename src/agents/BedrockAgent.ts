@@ -200,8 +200,8 @@ export class BedrockAgent extends AgentBase {
    *
    * Only `prompt`, `SWAIG`, `params`, `global_data`, `post_prompt` and
    * `post_prompt_url` are carried over. Anything else on the `ai` verb, such
-   * as `hints`, `languages`, `pronounce`, `multilingual` or the debug webhook
-   * keys, is left out, as is anything in the prompt that the Bedrock prompt
+   * as `hints`, `languages`, `pronounce` or `multilingual`, is left out, as is
+   * anything in the prompt that the Bedrock prompt
    * doesn't define, such as `contexts`. The agent logs one warning for each
    * feature it leaves out, the first time it leaves it out.
    */

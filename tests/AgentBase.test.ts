@@ -540,15 +540,37 @@ describe('AgentBase', () => {
 
   // ── Debug events ──────────────────────────────────────────────────
 
-  it('enableDebugEvents injects debug_webhook_url in SWML', () => {
+  it('enableDebugEvents puts debug_webhook_url in the params, where the platform reads it', () => {
     const agent = createAgent();
     agent.setPromptText('hello');
     agent.enableDebugEvents(2);
     const swml = JSON.parse(agent.renderSwml());
     const ai = swml.sections.main[1].ai;
-    expect(ai.debug_webhook_url).toBeDefined();
-    expect(ai.debug_webhook_url).toContain('/debug_events');
-    expect(ai.debug_webhook_level).toBe(2);
+    expect(ai.params.debug_webhook_url).toContain('/debug_events');
+    expect(ai.params.debug_webhook_level).toBe(2);
+    expect(ai.debug_webhook_url).toBeUndefined();
+    expect(ai.debug_webhook_level).toBeUndefined();
+  });
+
+  it("carries the agent's SWAIG query params on the debug webhook, as on its other webhooks", () => {
+    const agent = createAgent();
+    agent.setPromptText('hello');
+    agent.addSwaigQueryParams({ tenant: 'acme' });
+    agent.enableDebugEvents();
+    const ai = JSON.parse(agent.renderSwml()).sections.main[1].ai;
+    expect(new URL(ai.params.debug_webhook_url as string).searchParams.get('tenant')).toBe('acme');
+  });
+
+  it('checks the record_call verb against the schema when it renders, as the reference does', () => {
+    const agent = new AgentBase({
+      name: 'rec',
+      route: '/',
+      basicAuth: ['u', 'p'],
+      recordCall: true,
+      recordFormat: 'ogg',
+    });
+    agent.setPromptText('hello');
+    expect(() => agent.renderSwml()).toThrow(/record_call/);
   });
 
   it('debug events endpoint responds to POST', async () => {
@@ -575,6 +597,7 @@ describe('AgentBase', () => {
     const ai = swml.sections.main[1].ai;
     expect(ai.debug_webhook_url).toBeUndefined();
     expect(ai.debug_webhook_level).toBeUndefined();
+    expect(ai.params?.debug_webhook_url).toBeUndefined();
   });
 
   // ── Tool introspection ──────────────────────────────────────────────
