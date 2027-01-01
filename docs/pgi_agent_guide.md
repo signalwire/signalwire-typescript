@@ -1486,7 +1486,7 @@ These helpers control waiting, speaking and timing:
 | Helper | What to use it for |
 |---|---|
 | `hold()` | Pause the conversation for a bounded time, with optional resume and timeout steps. |
-| `waitForUser()` | Control waiting for input; timeout and answer-first modes differ. |
+| `waitForUser()` | Wait for the caller before the agent's next turn; `answerFirst` waits after the caller's next turn instead, and `enabled: false` cancels a wait. |
 | `stop()` | Stop the AI; not a substitute for an explicit hangup. |
 | `say()` | Emit a speech action; separate from the model-facing response. |
 | `setEndOfSpeechTimeout()` | Change the end-of-speech timeout. |

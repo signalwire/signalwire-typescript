@@ -514,7 +514,7 @@ These are the `FunctionResult` methods used most often:
 | `toggleFunctions(toggles)` | Turn functions on or off, as `{ function, active }` pairs. |
 | `sendSms(opts)` | Send an SMS or MMS. |
 | `playBackgroundFile(filename, wait = false)` | Play an audio file in the background. |
-| `waitForUser(opts?)` | Wait for the caller, with `enabled`, `timeout` or `answerFirst`. |
+| `waitForUser(opts?)` | Wait for the caller before the agent's next turn; `answerFirst` waits after the caller's next turn, and `enabled: false` cancels a wait. |
 | `addDynamicHints(hints)` | Add speech recognition hints during the call. |
 | `executeSwml(swml, transfer = false)` | Run a SWML document. |
 | `pay(opts)` | Start a payment collection flow. |

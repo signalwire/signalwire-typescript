@@ -3,7 +3,7 @@
  * replacements.
  */
 
-import { _resetDeprecationWarnings } from '../../src/prefabs/deprecated.js';
+import { _resetDeprecationWarnings } from '../../src/Deprecation.js';
 import { ConciergeAgent, FAQBotAgent, ReceptionistAgent } from '../../src/prefabs/index.js';
 
 describe('deprecated prefabs', () => {

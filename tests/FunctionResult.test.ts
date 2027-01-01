@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { _resetDeprecationWarnings } from '../src/Deprecation.js';
 import { FunctionResult } from '../src/FunctionResult.js';
 
 describe('FunctionResult', () => {
@@ -87,12 +88,66 @@ describe('FunctionResult', () => {
     expect(new FunctionResult('w').waitForUser({ answerFirst: true }).toDict().action).toEqual([
       { wait_for_user: 'answer_first' },
     ]);
-    expect(new FunctionResult('w').waitForUser({ timeout: 10 }).toDict().action).toEqual([
-      { wait_for_user: 10 },
+    expect(new FunctionResult('w').waitForUser({ enabled: true }).toDict().action).toEqual([
+      { wait_for_user: true },
     ]);
-    expect(new FunctionResult('w').waitForUser({ enabled: false }).toDict().action).toEqual([
-      { wait_for_user: false },
-    ]);
+  });
+
+  describe('waitForUser', () => {
+    beforeEach(() => _resetDeprecationWarnings());
+
+    function warnings(run: () => void): unknown[][] {
+      const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+      try {
+        run();
+        return warn.mock.calls;
+      } finally {
+        warn.mockRestore();
+      }
+    }
+
+    it('sends 0 for enabled: false, which cancels a wait; the platform ignores false', () => {
+      const action = new FunctionResult('w').waitForUser({ enabled: false }).toDict().action;
+      expect(action).toEqual([{ wait_for_user: 0 }]);
+    });
+
+    it('still sends a timeout as given, with a DeprecationWarning, once', () => {
+      let first: unknown;
+      let second: unknown;
+      const calls = warnings(() => {
+        first = new FunctionResult('w').waitForUser({ timeout: 60 }).toDict().action;
+        second = new FunctionResult('w')
+          .waitForUser({ enabled: true, timeout: 45 })
+          .toDict().action;
+      });
+      expect(first).toEqual([{ wait_for_user: 60 }]);
+      expect(second).toEqual([{ wait_for_user: 45 }]); // timeout before enabled
+      expect(calls).toHaveLength(1);
+      expect(String(calls[0]![0])).toMatch(
+        /^waitForUser\(\{ timeout \}\) is deprecated: it counts turns, not seconds/,
+      );
+      expect(calls[0]![1]).toMatchObject({ type: 'DeprecationWarning' });
+    });
+
+    it('warns for no other option', () => {
+      const calls = warnings(() => {
+        new FunctionResult('w').waitForUser();
+        new FunctionResult('w').waitForUser({ enabled: true });
+        new FunctionResult('w').waitForUser({ enabled: false });
+        new FunctionResult('w').waitForUser({ answerFirst: true, timeout: 5 });
+      });
+      expect(calls).toEqual([]);
+    });
+
+    it('reads a null timeout as none given, as the reference reads None', () => {
+      const calls = warnings(() => {
+        const opts = { timeout: null } as unknown as { timeout: number };
+        expect(new FunctionResult('w').waitForUser(opts).toDict().action).toEqual([
+          { wait_for_user: true },
+        ]);
+      });
+      expect(calls).toEqual([]);
+    });
   });
 
   it('say / playBackgroundFile / stopBackgroundFile', () => {
