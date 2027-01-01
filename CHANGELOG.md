@@ -3,6 +3,38 @@
 All notable changes to `@signalwire/sdk` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## 3.20.0 (2027-01-01)
+
+Parity with signalwire-python 3.20.0.
+
+### Deprecated
+
+- `FunctionResult.waitForUser({ timeout })`. The number was documented as
+  seconds but is a count of turns: each caller turn lowers it by one, as does
+  a silence that runs out `attention_timeout`, and the agent waits only while
+  it is 1, so `timeout: 30` didn't wait at the time but 29 turns later. It is
+  still sent as given, with a `DeprecationWarning` the first time. Use
+  `enabled: true` (the same as `1`) or `answerFirst: true` (the same as `2`);
+  how long the agent waits is the `attention_timeout` AI param.
+
+### Fixed
+
+- `waitForUser({ enabled: false })` sent `false`, which the platform ignores,
+  so it didn't cancel a wait an earlier result set. It sends `0`, which does.
+  A `null` timeout is read as none given.
+- `waitForUser()`'s documentation: the agent waits for the caller up to
+  `attention_timeout` and then takes its turn (before the caller's first
+  words, up to `outbound_attention_timeout`, and the call ends);
+  `answerFirst` starts the wait after the caller's next turn, not before the
+  greeting.
+- `CallSimulator.waitingForUser` counts caller turns as the platform does:
+  `"answer_first"` and numbers wait once the count reaches 1, `false` no
+  longer cancels a wait, and true strings and fractional numbers are read as
+  the platform reads them. A call starts waiting when its params say so: the
+  `wait_for_user` param, an outbound `direction`, or `speak_when_spoken_to`.
+- The DataMap runner in `swaig-test` reads a number in a switch string (such
+  as `input_args_as_params`) with the Python SDK's whitespace rules.
+
 ## 3.19.3 (2026-12-31)
 
 ### Fixed

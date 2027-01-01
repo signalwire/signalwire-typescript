@@ -580,7 +580,7 @@ Without `step` and `timeoutStep`, the action is the bare timeout, such as `{ hol
 
 ### waitForUser
 
-Emit a `wait_for_user` action, which controls how the agent waits for the caller's input.
+Have the agent wait for the caller to speak before it takes its turn. Set after the caller has spoken, the agent waits up to the `attention_timeout` AI param and then takes its turn, as after any silence. Set before the caller's first words, it waits up to `outbound_attention_timeout` and the call ends when that runs out.
 
 <!-- snippet: no-compile API signature reference, not runnable code -->
 ```typescript
@@ -593,31 +593,29 @@ waitForUser(opts?: {
 
 | Parameter          | Type      | Default | Description                                      |
 |--------------------|-----------|---------|--------------------------------------------------|
-| `opts.enabled`     | `boolean` | none    | Enable or disable waiting for user input. Emits the boolean. |
-| `opts.timeout`     | `number`  | none    | Seconds to wait for user input. Emits the number. |
-| `opts.answerFirst` | `boolean` | none    | When `true`, emits the string `"answer_first"`.   |
+| `opts.enabled`     | `boolean` | none    | `true` waits for the caller. `false` cancels a wait an earlier result set: the action sends `0`, because the platform ignores `false`. |
+| `opts.timeout`     | `number`  | none    | Deprecated: see below. Emits the number as given. |
+| `opts.answerFirst` | `boolean` | none    | Start the wait after the caller's next turn: the agent doesn't answer that turn, and waits for the caller to go on. Emits `"answer_first"`. |
 
 **Priority:** `answerFirst` > `timeout` > `enabled`. With no options, the SDK emits `wait_for_user: true`.
 
 **Returns:** `this` for chaining.
 
+`timeout` is deprecated: it isn't seconds but a count of turns. Each caller turn lowers it by one, as does a silence that runs out `attention_timeout`, and the agent waits only once it counts down to 1, so `timeout: 30` waits 29 turns later. `1` is the same as `enabled: true` and `2` as `answerFirst: true`. It is still sent as given, with a `DeprecationWarning` the first time. How long the agent waits is the `attention_timeout` AI param.
+
 **Example:**
 
 ```typescript
-// Wait for the caller
-const r1 = new FunctionResult('Ask the caller to take their time.').waitForUser();
+// Read something back and wait for the caller's answer
+const r1 = new FunctionResult().say("That's a large tea. Is that right?").waitForUser();
 
-// Wait up to 10 seconds
-const r2 = new FunctionResult('The caller is looking for their account number.')
-  .waitForUser({ timeout: 10 });
+// Wait after the caller's next turn instead
+const r2 = new FunctionResult('Let the caller finish their list.').waitForUser({
+  answerFirst: true,
+});
 
-// answer_first mode
-const r3 = new FunctionResult('The caller has not spoken yet.')
-  .waitForUser({ answerFirst: true });
-
-// Stop waiting
-const r4 = new FunctionResult('Continue with the next question.')
-  .waitForUser({ enabled: false });
+// Cancel a wait an earlier result set
+const r3 = new FunctionResult('Continue with the next question.').waitForUser({ enabled: false });
 ```
 
 ### stop

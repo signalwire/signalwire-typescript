@@ -1776,7 +1776,7 @@ console.log(JSON.stringify(result.toDict()));
 | `swmlTransfer` | `(dest: string, aiResponse: string, final?: boolean): this` | A `SWML` action that sets `ai_response` and then runs `transfer` to `dest`, with `transfer` from `final` (default `true`) |
 | `hangup` | `(): this` | `{ hangup: true }` |
 | `hold` | `(prompt?: string \| number, timeout?: number \| string, step?: string, timeoutStep?: string): this` | `{ hold: timeout }`, or `{ hold: { timeout, step, timeout_step } }` when a step is given. See [`hold()`](#hold). |
-| `waitForUser` | `(opts?: { enabled?: boolean; timeout?: number; answerFirst?: boolean }): this` | `{ wait_for_user: value }`, where value is `'answer_first'`, the timeout, `enabled` or `true`, in that order of precedence |
+| `waitForUser` | `(opts?: { enabled?: boolean; timeout?: number; answerFirst?: boolean }): this` | `{ wait_for_user: value }`: the agent waits for the caller before its next turn. Value is `'answer_first'` (wait after the caller's next turn), the timeout, `0` for `enabled: false` (cancels a wait) or `true`, in that order of precedence. `timeout` is deprecated: it counts turns, not seconds, and warns once |
 | `stop` | `(): this` | `{ stop: true }` |
 
 #### `hold()`

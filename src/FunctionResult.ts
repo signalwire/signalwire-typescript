@@ -5,6 +5,7 @@
  * hangup, SMS and others). Every mutating method returns `this` for fluent chaining.
  */
 
+import { _warnDeprecated as warnDeprecated } from './Deprecation.js';
 import { _pyStrip } from './PyCompat.js';
 import { _voiceChain, type VoiceChain } from './Voices.js';
 
@@ -424,21 +425,47 @@ export class FunctionResult {
   }
 
   /**
-   * Emit a `wait_for_user` action. The first option set wins, in this order:
-   * `answerFirst` (emits `"answer_first"`), `timeout`, `enabled`; with none,
-   * it emits `true`.
-   * @param opts - Options controlling wait behavior: enable/disable, timeout in
-   *   seconds, or answer-first mode.
+   * Have the agent wait for the caller to speak before it takes its turn.
+   *
+   * Set after the caller has spoken, the agent waits up to the
+   * `attention_timeout` AI param and, when that runs out, takes its turn as
+   * after any silence. Set before the caller's first words, it waits up to
+   * `outbound_attention_timeout` and the call ends when that runs out. How
+   * long the agent waits is set by those params, not here.
+   *
+   * The options are read in order: `answerFirst` (emits `"answer_first"`),
+   * then `timeout`, then `enabled`. With none, it emits `true` and the agent
+   * waits.
+   * @param opts - The wait.
+   * @param opts.enabled - `true` waits for the caller. `false` cancels a wait
+   *   an earlier result set (the action sends `0`; the platform ignores
+   *   `false`).
+   * @param opts.timeout - Deprecated, and not seconds: a count of turns. Each
+   *   caller turn lowers it by one, as does a silence that runs out
+   *   `attention_timeout`, and the agent waits only while it is 1, so
+   *   `timeout: 30` doesn't wait now but 29 turns later. `1` is the same as
+   *   `enabled: true` and `2` as `answerFirst: true`. Still sent as given,
+   *   with a `DeprecationWarning`; use `enabled` or `answerFirst`.
+   * @param opts.answerFirst - Start the wait after the caller's next turn: the
+   *   agent doesn't answer that turn, and waits for the caller to go on.
    * @returns This instance for chaining.
    */
   waitForUser(opts?: { enabled?: boolean; timeout?: number; answerFirst?: boolean }): this {
     let value: unknown = true;
     if (opts?.answerFirst) {
       value = 'answer_first';
-    } else if (opts?.timeout !== undefined) {
+    } else if (opts?.timeout !== undefined && opts.timeout !== null) {
+      warnDeprecated(
+        'waitForUser({ timeout })',
+        'it counts turns, not seconds, and the agent waits only once it counts down to 1. ' +
+          'Use { enabled: true } or { answerFirst: true }; how long the agent waits is the ' +
+          'attention_timeout AI param.',
+        'SIGNALWIRE_WAIT_FOR_USER_TIMEOUT_DEPRECATED',
+      );
       value = opts.timeout;
-    } else if (opts?.enabled !== undefined) {
-      value = opts.enabled;
+    } else if (opts?.enabled === false) {
+      // The platform ignores false; 0 is what cancels a wait
+      value = 0;
     }
     return this.addAction('wait_for_user', value);
   }

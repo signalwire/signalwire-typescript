@@ -202,6 +202,115 @@ describe('actions', () => {
   });
 });
 
+describe('wait_for_user (Python 3.20.0)', () => {
+  // The platform counts caller turns down and waits while the count is 1
+  async function waited(action: unknown): Promise<CallSimulator> {
+    const agent = bare();
+    const tool = (name: string, value: unknown): void => {
+      agent.defineTool({
+        name,
+        description: name,
+        handler: () => new FunctionResult('ok').addAction('wait_for_user', value),
+      });
+    };
+    tool('wait', action);
+    tool('cancel', 0);
+    tool('ignored', false);
+    const sim = new CallSimulator(agent);
+    sim.caller('Hello.');
+    await sim.call('wait');
+    return sim;
+  }
+
+  function starting(params: Record<string, unknown>): boolean {
+    const agent = bare();
+    agent.setParams(params);
+    return new CallSimulator(agent).waitingForUser;
+  }
+
+  it('waits for the next turn on true', async () => {
+    const sim = await waited(true);
+    expect(sim.waitingForUser).toBe(true);
+    sim.caller('Yes.');
+    expect(sim.waitingForUser).toBe(false);
+  });
+
+  it('waits after the next turn on answer_first', async () => {
+    const sim = await waited('answer_first');
+    expect(sim.waitingForUser).toBe(false);
+    sim.caller('One thing.');
+    expect(sim.waitingForUser).toBe(true);
+    sim.caller('And another.');
+    expect(sim.waitingForUser).toBe(false);
+  });
+
+  it('counts a number down by caller turns', async () => {
+    const sim = await waited(3);
+    expect(sim.waitingForUser).toBe(false);
+    sim.caller('One.');
+    expect(sim.waitingForUser).toBe(false);
+    sim.caller('Two.');
+    expect(sim.waitingForUser).toBe(true);
+    sim.caller('Three.');
+    expect(sim.waitingForUser).toBe(false);
+  });
+
+  it('is cancelled by 0 and not by false', async () => {
+    const sim = await waited(true);
+    await sim.call('ignored');
+    expect(sim.waitingForUser).toBe(true);
+    await sim.call('cancel');
+    expect(sim.waitingForUser).toBe(false);
+  });
+
+  it('reads values as the platform reads them', async () => {
+    expect((await waited('yes')).waitingForUser).toBe(true);
+    expect((await waited('TRUE')).waitingForUser).toBe(true);
+    expect((await waited('1')).waitingForUser).toBe(true);
+    expect((await waited(1.0)).waitingForUser).toBe(true);
+    expect((await waited(1.9)).waitingForUser).toBe(true); // truncated to 1
+    expect((await waited(0.0)).waitingForUser).toBe(false);
+    expect((await waited('no')).waitingForUser).toBe(false);
+    expect((await waited(-1)).waitingForUser).toBe(false);
+    const sim = await waited(2.5); // 2, as answer_first
+    expect(sim.waitingForUser).toBe(false);
+    sim.caller('One.');
+    expect(sim.waitingForUser).toBe(true);
+  });
+
+  it("reads a number in a string as the reference does, with Python's whitespace", async () => {
+    expect((await waited('1\x1f')).waitingForUser).toBe(true); // strip() takes \x1f
+    expect((await waited(' 1 ')).waitingForUser).toBe(true);
+    expect((await waited('+2')).waitingForUser).toBe(true); // a true string is 1
+    expect((await waited('\ufeff1')).waitingForUser).toBe(false); // strip() keeps U+FEFF
+    expect((await waited('1.')).waitingForUser).toBe(false);
+  });
+
+  it('refuses a count that is no number, as int() does', async () => {
+    await expect(waited(Number.NaN)).rejects.toThrow('cannot convert float NaN to integer');
+    await expect(waited(Number.POSITIVE_INFINITY)).rejects.toThrow(
+      'cannot convert float infinity to integer',
+    );
+  });
+
+  it.each([
+    [{}, false],
+    [{ wait_for_user: true }, true],
+    [{ direction: 'outbound' }, true],
+    [{ direction: 'Outbound' }, true],
+    [{ direction: 'outbound', wait_for_user: false }, false],
+    [{ wait_for_user: false, speak_when_spoken_to: true }, true],
+    [{ wait_for_user: 'yes' }, true],
+    [{ wait_for_user: 1.5 }, true],
+    [{ wait_for_user: 0.5 }, false],
+    [{ wait_for_user: [1] }, false], // Python's str() writes "[1]"
+    [{ speak_when_spoken_to: 'on' }, true],
+    [{ speak_when_spoken_to: 1 }, false], // a number is no switch
+  ])('starts waiting when the params say so: %j', (params, expected) => {
+    expect(starting(params)).toBe(expected);
+  });
+});
+
 describe('requests', () => {
   it("gives the handler a request like the platform's", async () => {
     const seen: Json[] = [];
