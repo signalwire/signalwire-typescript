@@ -1,7 +1,7 @@
 /**
- * _publicFetch's `curl` redirect mode: redirects followed as libcurl follows
- * them with the settings the platform requests a DataMap webhook with (CURLOPT_FOLLOWLOCATION, CURLOPT_MAXREDIRS 15,
- * CURLOPT_POSTREDIR CURL_REDIR_POST_ALL), with every hop still checked.
+ * _publicFetch's `webhook` redirect mode: redirects followed as the platform
+ * follows a DataMap webhook's (any 3xx, up to 15, a POST resent with its
+ * body), with every hop still checked.
  * Mirrors signalwire-python's tests/unit/cli/test_datamap_exec_redirects.py
  * (2716dc2). The default mode is unchanged; tests/PublicFetch.test.ts covers it.
  */
@@ -44,7 +44,7 @@ afterEach(() => {
   _setPublicFetchTransport(null);
 });
 
-describe("_publicFetch redirectMode 'curl'", () => {
+describe("_publicFetch redirectMode 'webhook'", () => {
   it.each([301, 302, 303, 307, 308])(
     'sends a POST again with its body after a %i',
     async (status) => {
@@ -52,7 +52,7 @@ describe("_publicFetch redirectMode 'curl'", () => {
         n === 1 ? redirect(status, '/final') : new Response('{"answer":"yes"}'),
       );
       _setPublicFetchTransport(transport);
-      const res = await _publicFetch('http://203.0.113.10/w', { ...post, redirectMode: 'curl' });
+      const res = await _publicFetch('http://203.0.113.10/w', { ...post, redirectMode: 'webhook' });
       expect(await res.text()).toBe('{"answer":"yes"}');
       expect(sent.map((s) => [s.method, s.url, s.body])).toEqual([
         ['POST', 'http://203.0.113.10/w', '{"q":"hours"}'],
@@ -79,24 +79,24 @@ describe("_publicFetch redirectMode 'curl'", () => {
       );
     const fifteen = hops(15);
     _setPublicFetchTransport(fifteen.transport);
-    const res = await _publicFetch('http://203.0.113.10/0', { redirectMode: 'curl' });
+    const res = await _publicFetch('http://203.0.113.10/0', { redirectMode: 'webhook' });
     expect(await res.text()).toBe('done');
     expect(fifteen.sent).toHaveLength(16);
 
     const sixteen = hops(16);
     _setPublicFetchTransport(sixteen.transport);
-    await expect(_publicFetch('http://203.0.113.10/0', { redirectMode: 'curl' })).rejects.toThrow(
-      /Too many redirects/,
-    );
+    await expect(
+      _publicFetch('http://203.0.113.10/0', { redirectMode: 'webhook' }),
+    ).rejects.toThrow(/Too many redirects/);
     expect(sixteen.sent).toHaveLength(16);
   });
 
-  it('follows a Location on any 3xx, as curl does', async () => {
+  it('follows a Location on any 3xx, as a webhook does', async () => {
     const { sent, transport } = scripted((_url, n) =>
       n === 1 ? redirect(300, '/chosen') : new Response('ok'),
     );
     _setPublicFetchTransport(transport);
-    await _publicFetch('http://203.0.113.10/', { redirectMode: 'curl' });
+    await _publicFetch('http://203.0.113.10/', { redirectMode: 'webhook' });
     expect(sent.map((s) => s.url)).toEqual(['http://203.0.113.10/', 'http://203.0.113.10/chosen']);
   });
 
@@ -104,7 +104,7 @@ describe("_publicFetch redirectMode 'curl'", () => {
     const { sent, transport } = scripted(() => redirect(307, 'http://169.254.169.254/latest'));
     _setPublicFetchTransport(transport);
     await expect(
-      _publicFetch('http://203.0.113.10/', { ...post, redirectMode: 'curl' }),
+      _publicFetch('http://203.0.113.10/', { ...post, redirectMode: 'webhook' }),
     ).rejects.toThrow(/Refused to fetch/);
     expect(sent).toHaveLength(1);
   });
@@ -121,7 +121,7 @@ describe("_publicFetch redirectMode 'curl'", () => {
     await _publicFetch('http://203.0.113.10/', {
       ...post,
       headers: { ...post.headers, Authorization: 'Basic abc', Cookie: 'c=1' },
-      redirectMode: 'curl',
+      redirectMode: 'webhook',
     });
     expect(sent[1]!.headers['authorization']).toBe('Basic abc');
     expect(sent[2]!.headers['authorization']).toBeUndefined();

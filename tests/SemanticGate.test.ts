@@ -10,7 +10,7 @@ import { FunctionResult } from '../src/FunctionResult.js';
 import {
   SemanticGate,
   _checkGatedFunction,
-  _cjsonPrintedLength,
+  _printedLength,
   applyGateFields,
   gateDefinitions,
   MAX_GATES,
@@ -283,9 +283,9 @@ describe('applyGateFields', () => {
   });
 });
 
-describe('on_fail as the platform reads it (cJSON)', () => {
-  it('measures numbers as cJSON prints them, not as JSON.stringify does', () => {
-    // 0.5 is "0.5" in JSON but "0.500000" from cJSON: 5 bytes more
+describe('on_fail as the platform reads it', () => {
+  it('measures numbers as the platform prints them, not as JSON.stringify does', () => {
+    // 0.5 is "0.5" in JSON but "0.500000" from the platform: 5 bytes more
     const pad = (n: number) => ({
       response: 'x'.repeat(n),
       action: [{ set_global_data: { amount: 0.5 } }],
@@ -293,36 +293,36 @@ describe('on_fail as the platform reads it (cJSON)', () => {
     const base = JSON.stringify(pad(0)).length;
     const atLimit = pad(8192 - base);
     expect(JSON.stringify(atLimit)).toHaveLength(8192);
-    expect(_cjsonPrintedLength(atLimit)).toBe(8197);
+    expect(_printedLength(atLimit)).toBe(8197);
     expect(() => gateDefinitions([gate({ on_fail: atLimit })], 'refund')).toThrow(
       'on_fail is larger than 8192 bytes',
     );
   });
 
-  it('accepts what cJSON prints shorter than JSON.stringify does', () => {
+  it('accepts what the platform prints shorter than JSON.stringify does', () => {
     // 1.23456789 prints as 1.234568
     const value = {
       response: 'x',
       action: [{ set_global_data: { amount: 1.23456789 } }],
     };
-    expect(_cjsonPrintedLength(value)).toBe(JSON.stringify(value).length - 2);
-    const big = { ...value, response: 'x'.repeat(8192 - _cjsonPrintedLength(value) + 1) };
+    expect(_printedLength(value)).toBe(JSON.stringify(value).length - 2);
+    const big = { ...value, response: 'x'.repeat(8192 - _printedLength(value) + 1) };
     expect(JSON.stringify(big).length).toBeGreaterThan(8192);
-    expect(_cjsonPrintedLength(big)).toBe(8192);
+    expect(_printedLength(big)).toBe(8192);
     expect(gateDefinitions([gate({ on_fail: big })], 'refund')).toHaveLength(1);
   });
 
-  it('counts escapes, control characters and multibyte text as cJSON does', () => {
-    expect(_cjsonPrintedLength('a"b')).toBe(6);
-    expect(_cjsonPrintedLength('\u0001')).toBe(8);
-    expect(_cjsonPrintedLength('é')).toBe(4);
-    expect(_cjsonPrintedLength('/')).toBe(3);
-    expect(_cjsonPrintedLength([1, true, null])).toBe('[1,true,null]'.length);
-    expect(_cjsonPrintedLength({ a: -2 })).toBe('{"a":-2}'.length);
-    expect(_cjsonPrintedLength(1e-7)).toBe('0.000000'.length);
+  it('counts escapes, control characters and multibyte text as the platform does', () => {
+    expect(_printedLength('a"b')).toBe(6);
+    expect(_printedLength('\u0001')).toBe(8);
+    expect(_printedLength('é')).toBe(4);
+    expect(_printedLength('/')).toBe(3);
+    expect(_printedLength([1, true, null])).toBe('[1,true,null]'.length);
+    expect(_printedLength({ a: -2 })).toBe('{"a":-2}'.length);
+    expect(_printedLength(1e-7)).toBe('0.000000'.length);
   });
 
-  it('finds response and action without regard to case, as cJSON does', () => {
+  it('finds response and action without regard to case, as the platform does', () => {
     expect(gateDefinitions([gate({ on_fail: { Response: 'no' } })], 'refund')).toHaveLength(1);
     expect(() =>
       gateDefinitions([gate({ on_fail: { response: 'no', ACTION: {} } })], 'refund'),

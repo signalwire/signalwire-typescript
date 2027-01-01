@@ -1,8 +1,7 @@
 /**
  * swaig-test's DataMap simulator follows a webhook's redirects as the platform
- * does: it sets CURLOPT_FOLLOWLOCATION,
- * CURLOPT_MAXREDIRS 15 and, for a POST, CURLOPT_POSTREDIR
- * CURL_REDIR_POST_ALL. Every hop is still checked for private addresses.
+ * does: any 3xx with a Location, up to 15 of them, and a POST resent with its
+ * body. Every hop is still checked for private addresses.
  * Mirrors signalwire-python's tests/unit/cli/test_datamap_exec_redirects.py
  * (2716dc2). The URLs are public IP literals, so no DNS is needed.
  */
@@ -96,8 +95,7 @@ describe('DataMap webhook redirects, as the platform follows them', () => {
 
 /**
  * A request that fails reports the last status it received as http_code, as
- * the platform does: it reads CURLINFO_RESPONSE_CODE
- * after curl_easy_perform, failure or not. Mirrors signalwire-python's
+ * the platform does, failure or not. Mirrors signalwire-python's
  * test_datamap_exec_redirects.py (71dbba8).
  */
 describe('http_code after a failed request, as the platform reports it', () => {

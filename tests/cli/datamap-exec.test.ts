@@ -28,7 +28,7 @@ describe('expandTemplate', () => {
     ['${args.missing}', ''],
     ['${array[5].joke}', ''],
     ['@{expr 1 + 2}', '@{expr 1 + 2}'],
-    // enc: encodes what FreeSWITCH's switch_url_encode encodes; / ! ' ( ) * stay
+    // enc: encodes what the platform's URL encoding encodes; / ! ' ( ) * stay
     ['${enc:args.odd}', "a/b!'()*"],
   ])('%s -> %s', (template, expected) => {
     expect(expandTemplate(template, { ...DATA, args: { ...DATA.args, odd: "a/b!'()*" } })).toBe(
@@ -731,15 +731,15 @@ describe('prefix helpers, as the platform parses them', () => {
 });
 
 /**
- * `enc:` is FreeSWITCH's switch_url_encode: it
- * encodes control and non-ASCII bytes and the characters of
- * SWITCH_URL_UNSAFE, leaves every other printable ASCII character, and doesn't
+ * `enc:` is the platform's URL encoding: it encodes control and non-ASCII
+ * bytes and the characters it lists as unsafe, leaves every other printable
+ * ASCII character, and doesn't
  * encode a `%` that already starts an uppercase `%XX`.
  */
 describe('enc:, as the platform encodes', () => {
   const enc = (value: string) => expandTemplate('${enc:args.v}', { args: { v: value } });
 
-  it('encodes the characters of SWITCH_URL_UNSAFE', () => {
+  it('encodes the characters the platform lists as unsafe', () => {
     expect(enc(' "#%&+:;<=>?@[\\]^`{|}\r\n')).toBe(
       '%20%22%23%25%26%2B%3A%3B%3C%3D%3E%3F%40%5B%5C%5D%5E%60%7B%7C%7D%0D%0A',
     );
@@ -994,7 +994,7 @@ describe('the platform, where the simulator used to differ', () => {
     });
   });
 
-  it('inserts a number as cJSON prints it, and an object into a string breaks the output', async () => {
+  it('inserts a number as the platform prints it, and an object into a string breaks the output', async () => {
     const fn = weather({ response: '${temp} ${count}' });
     expect(await executeDataMap(fn, { city: 'x' }, fakeFetch({ temp: 72.5, count: 3 }))).toEqual({
       response: '72.500000 3',
@@ -1007,7 +1007,7 @@ describe('the platform, where the simulator used to differ', () => {
     expect((broken as { error: string }).error).toContain("isn't valid JSON");
   });
 
-  it('reads a response as cJSON does: trailing text ignored, control characters in strings kept', async () => {
+  it('reads a response as the platform does: trailing text ignored, control characters in strings kept', async () => {
     const fn = weather({ response: '${v}' });
     expect(await executeDataMap(fn, { city: 'x' }, fakeFetch('{"v": "a\tb"} trailing'))).toEqual({
       response: 'a\tb',

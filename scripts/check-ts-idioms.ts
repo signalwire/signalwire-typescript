@@ -17,6 +17,9 @@
  *      unnecessary, and examples are copied by users.
  *   4. An example `safe(...)` error-wrapper must be generic (`safe<T>`), so the
  *      wrapped call's result type survives to the call site.
+ *   5. Nothing the SDK ships or tests names how the platform is built: its
+ *      modules, source files, internal function or library names. Describe
+ *      the platform's behaviour instead ("as the platform prints it").
  *
  * Run: `npx tsx scripts/check-ts-idioms.ts` (wired into run-ci's LINT gate).
  */
@@ -149,10 +152,73 @@ function checkGenericSafe(): void {
   }
 }
 
+// ── Check 5: no platform internals ─────────────────────────────────────────
+// The public SDK says what the platform does, never how it is built. Product
+// names the REST API exposes (the FreeSWITCH connector) are not internals.
+const PLATFORM_INTERNALS = new RegExp(
+  [
+    'mod_openai',
+    'mod_infrastructure',
+    'switchblade',
+    'JObject',
+    'swclt',
+    'prime-rails',
+    'check_active',
+    'cJSON',
+    'libcurl',
+    'CURLOPT_\\w+',
+    'CURLINFO_\\w+',
+    'CURL_REDIR\\w*',
+    'curl_easy_\\w+',
+    'Curl_\\w+',
+    'switch_(url_encode|regex_match|true)',
+    'SWITCH_URL_UNSAFE',
+    "FreeSWITCH's",
+    '\\b\\w+\\.(c|cpp|h):\\d+',
+    '\\b(transfer|http)\\.c\\b',
+    '\\b[A-Z]\\w+\\.cs\\b',
+  ].join('|'),
+  'i',
+);
+const INTERNALS_ROOTS = ['src', 'docs', 'tests', 'examples', 'rest', 'relay'];
+const INTERNALS_FILES = ['README.md', 'CHANGELOG.md', 'CLAUDE.md'];
+const TEXT_FILE = /\.(ts|mts|js|mjs|json|md|mdx|ya?ml|txt)$/;
+
+function listTextFiles(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name === 'dist') continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...listTextFiles(p));
+    else if (TEXT_FILE.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+function checkPlatformInternals(): void {
+  const files = [
+    ...INTERNALS_ROOTS.flatMap(listTextFiles),
+    ...INTERNALS_FILES.filter((f) => fs.existsSync(f)),
+  ];
+  for (const file of files) {
+    const lines = fs.readFileSync(file, 'utf-8').split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const found = PLATFORM_INTERNALS.exec(lines[i]);
+      if (found) {
+        violations.push(
+          `${file}:${i + 1}: names a platform internal (${found[0]}) — say what the platform does instead.`,
+        );
+      }
+    }
+  }
+}
+
 checkCallbackWidening();
 checkGeneratedIndexSig();
 checkDeadCasts();
 checkGenericSafe();
+checkPlatformInternals();
 
 if (violations.length) {
   console.error(`check-ts-idioms: ${violations.length} violation(s):`);

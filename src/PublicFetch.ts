@@ -38,10 +38,10 @@ import { _checkUrl, _privateUrlsAllowed, isPrivateIp, redactUrl } from './Securi
 const MAX_REDIRECTS = 10;
 
 /**
- * Most redirects {@link _publicFetch} follows in `curl` mode: the platform's
- * `CURLOPT_MAXREDIRS` for a DataMap webhook.
+ * Most redirects {@link _publicFetch} follows in `webhook` mode: as many as the
+ * platform follows for a DataMap webhook.
  */
-const CURL_MAX_REDIRECTS = 15;
+const WEBHOOK_MAX_REDIRECTS = 15;
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
@@ -76,20 +76,18 @@ export interface _PublicFetchInit {
   /**
    * How redirects are followed. `browser` (the default) follows 301, 302,
    * 303, 307 and 308, up to 10 of them, and turns a 303, or a 301 or 302
-   * answering a POST, into a GET without a body. `curl` follows them as
-   * libcurl does with `CURLOPT_FOLLOWLOCATION`, `CURLOPT_MAXREDIRS` 15 and
-   * `CURLOPT_POSTREDIR` `CURL_REDIR_POST_ALL`, the settings the platform
-   * requests a DataMap webhook with: any 3xx with a `Location`, up to 15 of
-   * them, a POST sent again with its body after any of them, and only a 303
-   * answering a method other than GET, HEAD or POST turned into a GET. Both
-   * modes check every hop's address and drop credentials on a change of
-   * origin.
+   * answering a POST, into a GET without a body. `webhook` follows them as
+   * the platform follows a DataMap webhook's: any 3xx with a `Location`, up
+   * to 15 of them, a POST sent again with its body after any of them, and
+   * only a 303 answering a method other than GET, HEAD or POST turned into a
+   * GET. Both modes check every hop's address and drop credentials on a
+   * change of origin.
    */
-  redirectMode?: 'browser' | 'curl';
+  redirectMode?: 'browser' | 'webhook';
   /**
    * Called with each response's status as it arrives, redirects included,
    * so a caller can report the last status received when a later hop fails,
-   * as curl's `CURLINFO_RESPONSE_CODE` does.
+   * as the platform reports it for a DataMap webhook.
    */
   onStatus?: (status: number) => void;
 }
@@ -304,7 +302,8 @@ export function _proxiedByNode(url: string): boolean {
  * a private or internal address. A redirect to another origin drops the
  * `Authorization`, `Cookie` and `Proxy-Authorization` headers. A 303, or a
  * 301/302 answering a POST, is followed with a GET, as browsers do. With
- * `redirectMode: 'curl'`, redirects follow curl's rules instead (see
+ * `redirectMode: 'webhook'`, redirects follow the platform's rules for a
+ * DataMap webhook instead (see
  * {@link _PublicFetchInit.redirectMode}); the checks are the same.
  *
  * @param url - The URL to fetch.
@@ -331,12 +330,12 @@ export async function _publicFetch(url: string, init: _PublicFetchInit = {}): Pr
       ? globalFetchTransport
       : _nodeTransport);
 
-  const curl = init.redirectMode === 'curl';
-  const maxRedirects = curl ? CURL_MAX_REDIRECTS : MAX_REDIRECTS;
-  // curl follows a Location on any 3xx response (http.c), and a browser only
-  // on the redirect statuses.
+  const webhook = init.redirectMode === 'webhook';
+  const maxRedirects = webhook ? WEBHOOK_MAX_REDIRECTS : MAX_REDIRECTS;
+  // A webhook follows a Location on any 3xx response, and a browser only on
+  // the redirect statuses.
   const isRedirect = (status: number) =>
-    curl ? status >= 300 && status <= 399 : REDIRECT_STATUSES.has(status);
+    webhook ? status >= 300 && status <= 399 : REDIRECT_STATUSES.has(status);
   let method = (init.method ?? 'GET').toUpperCase();
   let body = init.body;
   const headers: Record<string, string> = {};
@@ -367,10 +366,9 @@ export async function _publicFetch(url: string, init: _PublicFetchInit = {}): Pr
 
     const next = new URL(location, current);
     // A browser turns a 303, and a 301 or 302 answering a POST, into a GET.
-    // curl with CURL_REDIR_POST_ALL sends a POST again, with its body, and
-    // turns only a 303 answering another method (other than GET and HEAD)
-    // into a GET (transfer.c Curl_follow).
-    const toGet = curl
+    // A webhook sends a POST again, with its body, and turns only a 303
+    // answering another method (other than GET and HEAD) into a GET.
+    const toGet = webhook
       ? response.status === 303 && !['GET', 'HEAD', 'POST'].includes(method)
       : response.status === 303 ||
         ((response.status === 301 || response.status === 302) && method === 'POST');

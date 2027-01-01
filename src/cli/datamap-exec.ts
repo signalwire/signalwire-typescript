@@ -31,9 +31,9 @@
  * The request is a POST when the webhook has `params` (its JSON body, with
  * the arguments merged in by `input_args_as_params`) or its method is POST,
  * and a GET otherwise. Header values are sent as written. Credentials in the
- * url become basic authentication. Redirects are followed as the platform's
- * curl follows them, and every request, redirects included, refuses private
- * and internal addresses.
+ * url become basic authentication. Redirects are followed as the platform
+ * follows them, and every request, redirects included, refuses private and
+ * internal addresses.
  *
  * Template data, per stage:
  *
@@ -56,7 +56,7 @@
  * case, and apply in a fixed order: `fmt_ph`, then `lc`, then `enc`. Any other
  * name before a colon is part of the path. A template nested in the path
  * expands first, one level deep. A value that isn't a string is inserted as
- * cJSON prints it (72.5 as `72.500000`). A path that doesn't resolve expands
+ * the platform prints it (72.5 as `72.500000`). A path that doesn't resolve expands
  * to an empty string, and the simulator says so on stderr. An output is
  * expanded as JSON text and parsed, as on the platform, so a template that
  * inserts an object into a string breaks it.
@@ -87,10 +87,10 @@ import { _leadingInt as leadingInt, _isTrue as isTrue } from '../Switches.js';
 /** The result the platform returns when nothing produced an output. */
 export const PLATFORM_ERROR_RESPONSE = 'There was an error processing this request.';
 
-/** The platform's whole-request timeout for a webhook, in seconds (CURLOPT_TIMEOUT). */
+/** The platform's whole-request timeout for a webhook, in seconds. */
 const HTTP_REQUEST_TIMEOUT = 120;
 
-/** The characters FreeSWITCH's `SWITCH_URL_UNSAFE` lists, which `enc:` encodes. */
+/** The printable characters the platform's URL encoding encodes, for `enc:`. */
 const URL_UNSAFE = '\r\n #%&+:;<=>?@[\\]^`{|}"';
 const HEX = '0123456789ABCDEF';
 
@@ -111,7 +111,7 @@ function isPlainObject(value: unknown): value is Data {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Lowercase ASCII letters only, as C's tolower() does. */
+/** Lowercase ASCII letters only, as the platform does for names. */
 function asciiLower(text: string): string {
   return text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
@@ -122,9 +122,9 @@ function setItem(obj: Data, key: string, value: unknown): void {
 }
 
 /**
- * A named member of an object, matched without regard to ASCII case, as
- * cJSON_GetObjectItem() finds it: the first match wins, and arrays and
- * scalars have no named members.
+ * A named member of an object, matched without regard to ASCII case, as the
+ * platform finds it: the first match wins, and arrays and scalars have no
+ * named members.
  */
 function objectItem(container: unknown, name: string): unknown {
   if (!isPlainObject(container)) return MISSING;
@@ -140,9 +140,9 @@ function hasItem(container: unknown, name: string): boolean {
 }
 
 /**
- * Add a member as cJSON_AddItemToObject() does: cJSON appends a second member
- * with the same name, and lookups find the first, so an existing member keeps
- * its value.
+ * Add a member as the platform does: it appends a second member with the
+ * same name, and lookups find the first, so an existing member keeps its
+ * value.
  */
 function addItem(container: Data, name: string, value: unknown): void {
   if (!hasItem(container, name)) setItem(container, name, value);
@@ -159,19 +159,19 @@ function deleteItem(container: Data, name: string): void {
   }
 }
 
-/** Replace a member, as cJSON_Merge() with replace does. */
+/** Replace a member, as the platform's merge does. */
 function replaceItem(container: Data, name: string, value: unknown): void {
   deleteItem(container, name);
   setItem(container, name, value);
 }
 
-/** A member's value if it is a string, as cJSON_GetObjectCstr() returns it. */
+/** A member's value if it is a string, or null. */
 function stringItem(container: unknown, name: string): string | null {
   const value = objectItem(container, name);
   return typeof value === 'string' ? value : null;
 }
 
-const CJSON_ESCAPES: Record<string, string> = {
+const PRINT_ESCAPES: Record<string, string> = {
   '"': '\\"',
   '\\': '\\\\',
   '\b': '\\b',
@@ -181,12 +181,12 @@ const CJSON_ESCAPES: Record<string, string> = {
   '\t': '\\t',
 };
 
-/** A string as cJSON prints it. */
-function cjsonString(text: string): string {
+/** A string as the platform prints it. */
+function printString(text: string): string {
   let out = '"';
   for (const ch of text) {
     const code = ch.charCodeAt(0);
-    if (CJSON_ESCAPES[ch]) out += CJSON_ESCAPES[ch];
+    if (PRINT_ESCAPES[ch]) out += PRINT_ESCAPES[ch];
     else if (code < 32) out += `\\u${code.toString(16).padStart(4, '0')}`;
     else out += ch;
   }
@@ -194,11 +194,11 @@ function cjsonString(text: string): string {
 }
 
 /**
- * A value as FreeSWITCH's cJSON_Print() formats it: a whole number without a
+ * A value as the platform prints it: a whole number without a
  * decimal point, any other number with six decimal places (72.5 is
  * `72.500000`), and an object over several lines, one tab per level.
  */
-function cjsonPrint(value: unknown, depth = 0): string {
+function printValue(value: unknown, depth = 0): string {
   if (value === null || value === undefined) return 'null';
   if (value === true) return 'true';
   if (value === false) return 'false';
@@ -206,26 +206,26 @@ function cjsonPrint(value: unknown, depth = 0): string {
     if (!Number.isFinite(value)) return 'null';
     return Number.isInteger(value) ? BigInt(value).toString() : value.toFixed(6);
   }
-  if (typeof value === 'string') return cjsonString(value);
-  if (Array.isArray(value)) return `[${value.map((v) => cjsonPrint(v, depth + 1)).join(', ')}]`;
+  if (typeof value === 'string') return printString(value);
+  if (Array.isArray(value)) return `[${value.map((v) => printValue(v, depth + 1)).join(', ')}]`;
   if (isPlainObject(value)) {
     const inner = depth + 1;
     const members = Object.entries(value).map(
-      ([k, v]) => `${'\t'.repeat(inner)}${cjsonString(k)}:\t${cjsonPrint(v, inner)}`,
+      ([k, v]) => `${'\t'.repeat(inner)}${printString(k)}:\t${printValue(v, inner)}`,
     );
     if (members.length === 0) return `{\n${'\t'.repeat(depth)}}`;
     return `{\n${members.join(',\n')}\n${'\t'.repeat(depth)}}`;
   }
-  return cjsonString(String(value));
+  return printString(String(value));
 }
 
 /**
- * Parse JSON as cJSON_Parse() does, or return MISSING. cJSON skips a byte
+ * Parse JSON as the platform does, or return MISSING. It skips a byte
  * order mark and leading whitespace, accepts control characters inside
  * strings, reads the first value and ignores anything after it, and keeps
  * the first of two members with the same name.
  */
-function cjsonParse(text: string): unknown {
+function parseLikePlatform(text: string): unknown {
   let i = 0;
   if (text.charCodeAt(0) === 0xfeff) i = 1;
   const skip = () => {
@@ -348,9 +348,9 @@ function cjsonParse(text: string): unknown {
 }
 
 /**
- * URL-encodes a value, for `enc:` and `form_param`, as the platform does with
- * FreeSWITCH's `switch_url_encode`: each byte of the UTF-8 text that is a
- * control character, non-ASCII, or in `SWITCH_URL_UNSAFE` becomes `%XX`, and
+ * URL-encodes a value, for `enc:` and `form_param`, as the platform does: each
+ * byte of the UTF-8 text that is a control character, non-ASCII, or in
+ * {@link URL_UNSAFE} becomes `%XX`, and
  * every other printable ASCII character (`/`, `,`, `$`, `!`, `(` and so on)
  * stays. A `%` that already starts an uppercase `%XX` isn't encoded again.
  */
@@ -606,13 +606,13 @@ function lookup(data: unknown, path: string): unknown {
 /**
  * A resolved value as a template inserts it: a string as it is, with `"` and
  * `\` backslash-escaped when the template is JSON text, and anything else as
- * cJSON prints it, without escaping.
+ * the platform prints it, without escaping.
  */
 function valueText(value: unknown, escapeJson: boolean): string {
   if (typeof value === 'string') {
     return escapeJson ? value.replace(/\\/g, '\\\\').replace(/"/g, '\\"') : value;
   }
-  return cjsonPrint(value);
+  return printValue(value);
 }
 
 /** A template that didn't resolve, or that the simulator couldn't expand as the platform would. */
@@ -708,7 +708,8 @@ function expand(
  * `%{path}` read a value from `data`, names matched without regard to case,
  * with the `lc:`, `enc:` and `fmt_ph:` helpers. A path that doesn't resolve
  * expands to an empty string. A template nested in a path expands first, one
- * level deep, and a value that isn't a string is inserted as cJSON prints it.
+ * level deep, and a value that isn't a string is inserted as the platform
+ * prints it.
  * `@{...}` functions are left as they are.
  *
  * @param template - Text with `${...}` or `%{...}` templates.
@@ -731,15 +732,15 @@ export function expandTemplate(template: string, data: Data): string {
  * @returns The expanded value, or undefined when the expanded text isn't JSON.
  */
 export function expandValue(value: unknown, data: Data): unknown {
-  const parsed = cjsonParse(expand(cjsonPrint(value), data, true));
+  const parsed = parseLikePlatform(expand(printValue(value), data, true));
   return parsed === MISSING ? undefined : parsed;
 }
 
 /**
- * A pattern as the platform matches it, with FreeSWITCH's
- * switch_regex_match(): one that doesn't start with `/` is wrapped as
+ * A pattern as the platform matches it: one that doesn't start with `/` is
+ * wrapped as
  * `/pattern/i`, so it is searched for without regard to case; one written
- * `/pattern/flags` takes only its own `i` and `s` flags. A leading PCRE flag
+ * `/pattern/flags` takes only its own `i` and `s` flags. A leading inline flag
  * group such as `(?i)`, which JavaScript doesn't accept, becomes the same
  * flags. Returns null for a pattern that isn't valid.
  */
@@ -765,8 +766,12 @@ function platformRegExp(pattern: string): RegExp | null {
   }
 }
 
-/** A curl result code standing in for a request that didn't complete. */
-function curlErrorCode(err: unknown): number {
+/**
+ * The platform's `http_req_result` for a request that didn't complete: 28
+ * timed out, 47 too many redirects, 35 a TLS failure, 7 no connection, and 1
+ * anything else.
+ */
+function requestFailureCode(err: unknown): number {
   const message = err instanceof Error ? err.message : String(err);
   const code = String((err as { cause?: { code?: unknown } })?.cause?.code ?? '');
   if (/timed out|aborted/i.test(message) || (err as Error)?.name === 'AbortError') return 28;
@@ -789,7 +794,7 @@ export type DataMapFetch = (
     /**
      * Report each response's status as it arrives, redirects included, so a
      * request that fails after a redirect reports the last status received
-     * as `http_code`, as the platform's curl does.
+     * as `http_code`, as the platform does.
      */
     onStatus?: (status: number) => void;
   },
@@ -817,7 +822,7 @@ export interface DataMapExecOptions {
   callData?: Data;
   /**
    * Fetch implementation; defaults to the SDK's SSRF-guarded fetch, which
-   * follows redirects as the platform's curl does and checks every hop.
+   * follows redirects as the platform does and checks every hop.
    */
   fetchImpl?: DataMapFetch;
 }
@@ -844,7 +849,7 @@ class Run {
 
   /** Expand an output or expression result as JSON text, then parse it, as the platform does. */
   expandJson(value: unknown, data: unknown, stage: string): unknown {
-    return cjsonParse(this.expand(cjsonPrint(value), data, stage, true));
+    return parseLikePlatform(this.expand(printValue(value), data, stage, true));
   }
 
   /** Say which templates expanded to nothing, with a hint for common mistakes. */
@@ -942,7 +947,8 @@ function buildCallData(
   if (typeof fn['function'] === 'string') data['function'] = fn['function'];
   for (const [key, value] of Object.entries(extra)) replaceItem(data, key, value);
   // The platform merges the function's meta_data over the global data, key
-  // by key, when it loads the function (cJSON_Merge with replace); a call's meta_data is that object, not one from the call data.
+  // by key, when it loads the function; a call's meta_data is that object,
+  // not one from the call data.
   const metaData: Data = {};
   for (const source of [objectItem(data, 'global_data'), fn['meta_data']]) {
     if (!isPlainObject(source)) continue;
@@ -1197,7 +1203,7 @@ async function request(
   if (params !== MISSING) {
     // params are the request body, so a webhook with params is a POST
     post = true;
-    body = run.expand(cjsonPrint(params), data, 'webhook params', true);
+    body = run.expand(printValue(params), data, 'webhook params', true);
     if (formParam !== null) body = `${formParam}=${urlEncode(body)}`;
   }
   if (hasItem(webhook, 'body')) {
@@ -1235,9 +1241,9 @@ async function request(
         headers: init.headers,
         body: init.body,
         signal: init.signal,
-        // The platform's curl settings: up to 15 redirects, a POST sent again
+        // As the platform follows them: up to 15 redirects, a POST sent again
         // with its body after any of them. Every hop is still checked.
-        redirectMode: 'curl',
+        redirectMode: 'webhook',
         onStatus: init.onStatus,
       }));
 
@@ -1245,7 +1251,7 @@ async function request(
   const statuses: number[] = [];
   let status = 0;
   let text = '';
-  let curlError: number | null = null;
+  let requestFailure: number | null = null;
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(),
@@ -1271,27 +1277,27 @@ async function request(
     ]);
     run.say(`Response status: ${status}`);
   } catch (err) {
-    // As curl reports it, the status is the last one received, redirects
-    // included, or 0 when none was
+    // As the platform reports it, the status is the last one received,
+    // redirects included, or 0 when none was
     status = statuses.at(-1) ?? status;
-    curlError = curlErrorCode(err);
+    requestFailure = requestFailureCode(err);
     run.say(`Request failed: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
     clearTimeout(timer);
   }
 
-  let reply = text ? cjsonParse(text) : MISSING;
+  let reply = text ? parseLikePlatform(text) : MISSING;
   const parseError = reply === MISSING;
-  if (parseError || curlError !== null || status < 200 || status > 299) {
+  if (parseError || requestFailure !== null || status < 200 || status > 299) {
     if (reply === MISSING) reply = {};
     if (isPlainObject(reply)) {
       if (parseError) {
         setItem(reply, 'parse_error', true);
         setItem(reply, 'raw_response', text);
       }
-      if (curlError !== null) {
+      if (requestFailure !== null) {
         setItem(reply, 'protocol_error', true);
-        setItem(reply, 'http_req_result', curlError);
+        setItem(reply, 'http_req_result', requestFailure);
       }
       setItem(reply, 'http_code', status);
     }

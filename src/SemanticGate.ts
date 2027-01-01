@@ -314,8 +314,8 @@ function wireForm(value: unknown): unknown {
 }
 
 /**
- * The platform looks keys up the way cJSON_GetObjectItem does: without regard
- * to case, and the first match wins.
+ * The platform looks keys up without regard to ASCII case, and the first
+ * match wins.
  */
 function isAscii(text: string): boolean {
   for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) > 0x7f) return false;
@@ -323,7 +323,7 @@ function isAscii(text: string): boolean {
 }
 
 function sameKey(name: string, key: string): boolean {
-  // cJSON compares ASCII letters without case and every other byte exactly
+  // ASCII letters compare without case, and every other byte exactly
   return isAscii(name) && name.toLowerCase() === key;
 }
 
@@ -332,12 +332,12 @@ function firstKey(object: Record<string, unknown>, key: string): string | undefi
   return Object.keys(object).find((name) => object[name] !== undefined && sameKey(name, key));
 }
 
-function cjsonGet(object: Record<string, unknown>, key: string): unknown {
+function platformGet(object: Record<string, unknown>, key: string): unknown {
   const found = firstKey(object, key);
   return found === undefined ? undefined : object[found];
 }
 
-function cjsonHas(object: Record<string, unknown>, key: string): boolean {
+function platformHas(object: Record<string, unknown>, key: string): boolean {
   return firstKey(object, key) !== undefined;
 }
 
@@ -350,11 +350,11 @@ function cjsonHas(object: Record<string, unknown>, key: string): boolean {
  * @returns True when either key is present.
  */
 export function _hasGateFields(fields: Record<string, unknown>): boolean {
-  return cjsonHas(fields, 'gates') || cjsonHas(fields, 'gate_fillers');
+  return platformHas(fields, 'gates') || platformHas(fields, 'gate_fillers');
 }
 
-/** The bytes cJSON uses for one string, quotes included. */
-function cjsonStringLength(text: string): number {
+/** The bytes the platform prints one string in, quotes included. */
+function printedStringLength(text: string): number {
   let length = 2;
   for (const char of text) {
     const code = char.codePointAt(0)!;
@@ -365,37 +365,36 @@ function cjsonStringLength(text: string): number {
   return length;
 }
 
-/** The bytes cJSON uses for one number, as FreeSWITCH's cJSON prints it. */
-function cjsonNumberLength(value: number): number {
+/** The bytes the platform prints one number in. */
+function printedNumberLength(value: number): number {
   if (!Number.isFinite(value)) return 4; // "null"
-  // An integral value prints with %ld, any other with %lf (six decimals)
+  // A whole number prints as an integer, any other with six decimals
   if (Number.isInteger(value)) return BigInt(value).toString().length;
   return value.toFixed(6).length;
 }
 
 /**
- * How many bytes cJSON_PrintUnformatted gives the JSON value, as the platform
- * measures it. Exported for tests; the emitted values aren't changed.
+ * How many bytes the JSON value takes printed without whitespace, as the
+ * platform prints and measures it. Exported for tests; the emitted values aren't changed.
  */
-export function _cjsonPrintedLength(value: unknown): number {
+export function _printedLength(value: unknown): number {
   if (value === null || value === undefined) return 4;
   if (typeof value === 'boolean') return value ? 4 : 5;
-  if (typeof value === 'number') return cjsonNumberLength(value);
-  if (typeof value === 'string') return cjsonStringLength(value);
+  if (typeof value === 'number') return printedNumberLength(value);
+  if (typeof value === 'string') return printedStringLength(value);
   if (Array.isArray(value)) {
-    const items = value.map(_cjsonPrintedLength);
+    const items = value.map(_printedLength);
     return 2 + items.reduce((sum, n) => sum + n, 0) + Math.max(0, items.length - 1);
   }
   const entries = Object.entries(value as Record<string, unknown>);
   let length = 2 + Math.max(0, entries.length - 1);
-  for (const [key, item] of entries)
-    length += cjsonStringLength(key) + 1 + _cjsonPrintedLength(item);
+  for (const [key, item] of entries) length += printedStringLength(key) + 1 + _printedLength(item);
   return length;
 }
 
 /**
- * Why a string can't reach the platform as written, or an empty string. C
- * reads a string up to its first NUL, and cJSON refuses an unpaired surrogate,
+ * Why a string can't reach the platform as written, or an empty string. The
+ * platform reads a string up to its first NUL and refuses an unpaired surrogate,
  * so the SDK refuses both rather than send a gate the platform reads
  * differently.
  */
@@ -422,30 +421,30 @@ function checkText(value: unknown, where: string): string {
 /** Why the platform would refuse `on_fail` (or `on_unclear`, checked the same way), or an empty string. */
 function checkOnFail(onFail: unknown, name = 'on_fail'): string {
   if (!isPlainObject(onFail)) return `${name} must be an object`;
-  const response = cjsonGet(onFail, 'response');
+  const response = platformGet(onFail, 'response');
   if (typeof response === 'string') {
     if (!response) return `${name}.response is empty`;
   } else if (isPlainObject(response)) {
-    const toolResult = cjsonGet(response, 'tool_result');
+    const toolResult = platformGet(response, 'tool_result');
     if (typeof toolResult !== 'string' || !toolResult) {
       return `${name}.response.tool_result is missing or empty`;
     }
     if (
-      cjsonHas(response, 'tool_prompt') &&
-      typeof cjsonGet(response, 'tool_prompt') !== 'string'
+      platformHas(response, 'tool_prompt') &&
+      typeof platformGet(response, 'tool_prompt') !== 'string'
     ) {
       return `${name}.response.tool_prompt must be a string`;
     }
   } else {
     return `${name}.response is missing`;
   }
-  if (cjsonHas(onFail, 'action') && !Array.isArray(cjsonGet(onFail, 'action'))) {
+  if (platformHas(onFail, 'action') && !Array.isArray(platformGet(onFail, 'action'))) {
     return `${name}.action must be an array`;
   }
   const textWhy = checkText(onFail, name);
   if (textWhy) return textWhy;
-  // Measured as the platform measures it: cJSON_PrintUnformatted of the JSON sent
-  if (_cjsonPrintedLength(deepCopy(onFail)) > MAX_ON_FAIL_BYTES) {
+  // Measured as the platform measures it: the JSON sent, printed without whitespace
+  if (_printedLength(deepCopy(onFail)) > MAX_ON_FAIL_BYTES) {
     return `${name} is larger than ${MAX_ON_FAIL_BYTES} bytes`;
   }
   return '';
@@ -662,8 +661,8 @@ export function applyGateFields(
   if (gated && definition) {
     // The platform reads purpose, then description; any string counts
     if (
-      typeof cjsonGet(fields, 'purpose') !== 'string' &&
-      typeof cjsonGet(fields, 'description') !== 'string'
+      typeof platformGet(fields, 'purpose') !== 'string' &&
+      typeof platformGet(fields, 'description') !== 'string'
     ) {
       throw new Error(
         `${functionName}: a gated function needs a description; the platform refuses it without one`,
@@ -720,12 +719,12 @@ export function _checkGatedFunction(
   if (!_hasGateFields(definition)) return;
   const name = typeof definition['function'] === 'string' ? definition['function'] : '';
   applyGateFields(definition, name || '(unnamed)', { definition: true });
-  if (!cjsonHas(definition, 'gates')) return;
+  if (!platformHas(definition, 'gates')) return;
   // As the platform reads them: any string counts, an empty one included, as
   // does any data_map; the SWAIG defaults' URL counts as the function's.
   const hasUrl =
-    typeof cjsonGet(definition, 'web_hook_url') === 'string' || Boolean(defaultWebhookUrl);
-  const dataMap = cjsonGet(definition, 'data_map');
+    typeof platformGet(definition, 'web_hook_url') === 'string' || Boolean(defaultWebhookUrl);
+  const dataMap = platformGet(definition, 'data_map');
   if (
     typeof definition['function'] !== 'string' ||
     (!hasUrl && (dataMap === undefined || dataMap === null))

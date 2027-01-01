@@ -1,7 +1,7 @@
 /**
  * A DataMap function's meta_data, as the platform builds it: when it loads the
  * function, the platform merges the function's meta_data over the AI's
- * global_data, key by key (cJSON_Merge with replace), and a call's post_data
+ * global_data, key by key (a member of the same name replaced), and a call's post_data
  * carries that merged object as meta_data. The simulator used the function's meta_data alone.
  * Mirrors signalwire-python tests/unit/cli/test_datamap_exec_platform.py
  * (71dbba8).
