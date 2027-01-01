@@ -36,6 +36,8 @@ const ENV = [
   'TEST_TLS_INNER',
   'TEST_TLS_OFF',
   'TEST_HSTS_UNSET',
+  'TEST_CFG_PATH',
+  'TEST_CFG_PASS',
 ] as const;
 
 function clearEnv(): void {
@@ -308,6 +310,30 @@ describe('SecurityConfig refuses a config-file value the reference refuses (foun
   ] as const)('coerces ssl_enabled %j as the reference does', (value, expected) => {
     const sec = new SecurityConfig({ configFile: config({ security: { ssl_enabled: value } }) });
     expect(sec.sslEnabled).toBe(expected);
+  });
+});
+
+describe("a config file's ${VAR} values, substituted after the JSON is parsed", () => {
+  it('reads a path with backslashes from a variable', () => {
+    process.env['TEST_CFG_PATH'] = 'C:\\certs\\cert.pem';
+    const sec = new SecurityConfig({
+      configFile: config({ security: { ssl_enabled: true, ssl_cert_path: '${TEST_CFG_PATH}' } }),
+    });
+    expect(sec.sslEnabled).toBe(true);
+    expect(sec.sslCertPath).toBe('C:\\certs\\cert.pem');
+  });
+
+  it.each([
+    ['0123', undefined, '0123'],
+    ['${TEST_CFG_PASS}', '12345', '12345'],
+    ['${TEST_CFG_PASS}', 'a"b\\c', 'a"b\\c'],
+  ])('keeps a basic-auth password as text: %j with %j', (written, env, expected) => {
+    if (env !== undefined) process.env['TEST_CFG_PASS'] = env;
+    const sec = new SecurityConfig({
+      configFile: config({ security: { auth: { basic: { user: 'u', password: written } } } }),
+    });
+    expect(sec.basicAuthPassword).toBe(expected);
+    expect(sec.basicAuthSource).toBe('config file');
   });
 });
 

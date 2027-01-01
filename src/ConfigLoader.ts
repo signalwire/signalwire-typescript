@@ -8,6 +8,12 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { homedir } from 'node:os';
+import { _warnDeprecated as warnDeprecated } from './Deprecation.js';
+
+/** A JSON object: not null and not an array. */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 const ENV_VAR_PATTERN = /\$\{([^}|]+)(?:\|([^}]*))?\}/g;
 
@@ -58,9 +64,16 @@ export class ConfigLoader {
   }
 
   /**
-   * Load configuration from a JSON file, performing `${VAR|default}` env var interpolation on the raw text.
+   * Load configuration from a JSON file, as written. `${VAR|default}` is
+   * substituted into the values {@link get}, {@link getSection} and
+   * {@link mergeWithEnv} return, as the Python SDK does, so a value can hold
+   * any character. A placeholder outside a JSON string (`"port": ${PORT}`)
+   * isn't JSON; it is still read, by substituting into the file's text
+   * first, with a `DeprecationWarning`.
    * @param filePath - Path to the JSON config file.
    * @returns This instance for chaining.
+   * @throws Error when the file doesn't exist, and SyntaxError when it isn't
+   *   JSON.
    */
   load(filePath: string): this {
     const absPath = resolve(filePath);
@@ -68,10 +81,32 @@ export class ConfigLoader {
       throw new Error(`Config file not found: ${absPath}`);
     }
     const raw = readFileSync(absPath, 'utf-8');
-    const interpolated = this.interpolateEnvVars(raw);
-    this.data = JSON.parse(interpolated);
+    this.data = this.parseConfigText(raw);
     this.filePath = absPath;
     return this;
+  }
+
+  private parseConfigText(raw: string): Record<string, unknown> {
+    try {
+      return JSON.parse(raw) as Record<string, unknown>;
+    } catch (err) {
+      // A placeholder outside a JSON string parsed only after the earlier
+      // substitution into the text; it still does, for now
+      const interpolated = this.interpolateEnvVars(raw);
+      if (interpolated === raw) throw err;
+      let data: Record<string, unknown>;
+      try {
+        data = JSON.parse(interpolated) as Record<string, unknown>;
+      } catch {
+        throw err;
+      }
+      warnDeprecated(
+        'ConfigLoader: a ${VAR} placeholder outside a JSON string',
+        'put it in quotes ("port": "${PORT}"); get() types the result, as the Python SDK does.',
+        'SIGNALWIRE_CONFIG_UNQUOTED_PLACEHOLDER_DEPRECATED',
+      );
+      return data;
+    }
   }
 
   /**
@@ -179,7 +214,10 @@ export class ConfigLoader {
   }
 
   /**
-   * Retrieve a configuration value using a dot-notation path (e.g. `'server.port'`).
+   * Retrieve a configuration value using a dot-notation path (e.g.
+   * `'server.port'`), with `${VAR|default}` substituted and the result typed,
+   * as {@link substituteVars} does and the Python SDK's `get()` does. Each
+   * name is one of an object's own keys.
    * @param path - Dot-separated key path into the config object.
    * @param defaultValue - Value returned when the path does not exist.
    * @returns The resolved value, or defaultValue if not found.
@@ -192,13 +230,11 @@ export class ConfigLoader {
     let current: unknown = this.data;
 
     for (const part of parts) {
-      if (current === null || current === undefined || typeof current !== 'object') {
-        return defaultValue as T;
-      }
-      current = (current as Record<string, unknown>)[part];
+      if (!isObject(current) || !Object.hasOwn(current, part)) return defaultValue as T;
+      current = current[part];
     }
 
-    return (current !== undefined ? current : defaultValue) as T;
+    return (current !== undefined ? this.substituteVars(current) : defaultValue) as T;
   }
 
   /**
@@ -236,11 +272,8 @@ export class ConfigLoader {
     let current: unknown = this.data;
 
     for (const part of parts) {
-      if (current === null || current === undefined || typeof current !== 'object') {
-        return false;
-      }
-      if (!(part in (current as Record<string, unknown>))) return false;
-      current = (current as Record<string, unknown>)[part];
+      if (!isObject(current) || !Object.hasOwn(current, part)) return false;
+      current = current[part];
     }
     return true;
   }
@@ -328,11 +361,13 @@ export class ConfigLoader {
     }
 
     if (value !== null && typeof value === 'object') {
-      const result: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-        result[k] = this.substituteVars(v, maxDepth - 1);
-      }
-      return result;
+      // fromEntries defines each key as data, so a "__proto__" key stays a key
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+          k,
+          this.substituteVars(v, maxDepth - 1),
+        ]),
+      );
     }
 
     return value;
@@ -447,32 +482,4 @@ export function _configScalar(text: string): string | number | boolean {
   if (/^[0-9]+$/.test(text)) return parseInt(text, 10);
   if (/^[0-9]*\.[0-9]*$/.test(text) && /[0-9]/.test(text)) return parseFloat(text);
   return text;
-}
-
-/**
- * @internal A config value with every string in it typed by
- * {@link _configScalar}, without substituting `${VAR}` again: for a value a
- * file's load has already substituted.
- * @param value - The value (a string, object, array or primitive).
- * @param maxDepth - How deep to walk objects and arrays, as `substituteVars`
- *   limits it.
- * @returns The typed value.
- * @throws Error past `maxDepth` levels, as `substituteVars` does.
- */
-export function _coerceConfigValues(value: unknown, maxDepth = 10): unknown {
-  if (maxDepth <= 0) {
-    throw new Error('Maximum variable substitution depth exceeded');
-  }
-  if (typeof value === 'string') return _configScalar(value);
-  if (Array.isArray(value)) return value.map((item) => _coerceConfigValues(item, maxDepth - 1));
-  if (value !== null && typeof value === 'object') {
-    // fromEntries defines each key as data, so a "__proto__" key stays a key.
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>).map(([k, v]) => [
-        k,
-        _coerceConfigValues(v, maxDepth - 1),
-      ]),
-    );
-  }
-  return value;
 }

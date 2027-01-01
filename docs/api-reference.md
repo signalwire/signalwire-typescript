@@ -3361,7 +3361,7 @@ Import the class from the package root:
 import { ConfigLoader } from '@signalwire/sdk';
 ```
 
-`ConfigLoader` loads a JSON file after replacing `${VAR}` and `${VAR|default}` with environment values. An unset variable with no default becomes an empty string.
+`ConfigLoader` loads a JSON file. `get()`, `getSection()` and `mergeWithEnv()` replace `${VAR}` and `${VAR|default}` in the values they return with environment values, and type a `"true"`, `"false"` or numeric result. An unset variable with no default becomes an empty string.
 
 #### Constructor
 
@@ -3383,16 +3383,16 @@ constructor(filePaths?: string | string[])
 
 | Method | Signature | Returns | Description |
 |--------|-----------|---------|-------------|
-| `load` | `(filePath: string)` | `this` | Load a file. Throws when it doesn't exist. |
+| `load` | `(filePath: string)` | `this` | Load a file as written. Throws when it doesn't exist or isn't JSON. |
 | `loadFromObject` | `(obj: Record<string, unknown>)` | `this` | Use an object as the configuration |
-| `get` | `<T>(path: string, defaultValue?: T)` | `T` | Value at a dotted path, such as `'server.port'` |
+| `get` | `<T>(path: string, defaultValue?: T)` | `T` | Value at a dotted path, such as `'server.port'`, with variables substituted |
 | `set` | `(path: string, value: unknown)` | `this` | Set a value at a dotted path |
 | `has` | `(path: string)` | `boolean` | Whether a dotted path exists |
 | `getSection` | `(section: string)` | `Record<string, unknown>` | A top-level section with variables substituted, or `{}` |
 | `substituteVars` | `(value: unknown, maxDepth?: number)` | `unknown` | Substitute variables in any value |
 | `mergeWithEnv` | `(envPrefix?: string)` | `Record<string, unknown>` | The configuration plus environment variables with the prefix (default `'SWML_'`) that aren't already set |
 | `interpolateEnvVars` | `(input: string)` | `string` | Substitute variables in a string |
-| `getConfig` | `()` | `Record<string, unknown>` | A shallow copy of the configuration |
+| `getConfig` | `()` | `Record<string, unknown>` | A shallow copy of the configuration, as written |
 | `getConfigFile` | `()` | `string \| null` | Absolute path of the loaded file |
 | `hasConfig` | `()` | `boolean` | Whether a file or object was loaded |
 | `configPaths` | (getter) | `string[]` | The paths passed to the constructor |

@@ -288,12 +288,16 @@ const config3 = new ConfigLoader(['./agent.local.json', './agent.json']);
 
 ### Environment Variable Substitution
 
-`load()` replaces every `${VAR}` and `${VAR|default}` in the file's text before it parses the JSON:
+`load()` parses the file as written. `get()`, `getSection()` and `mergeWithEnv()` replace every `${VAR}` and `${VAR|default}` in the values they return, as the Python SDK does:
 
 - `${VAR}` becomes the value of `VAR`, or an empty string if `VAR` is unset.
 - `${VAR|default}` becomes the value of `VAR`, or `default` if `VAR` is unset.
 
-The substitution happens in the raw text, so the result is still a string when the placeholder was inside quotes. In the earlier example, `service.port` is the string `"3000"`. A value containing a double quote or a backslash breaks the JSON. `getSection()` and `substituteVars()` substitute into values instead, and turn `"true"`, `"false"` and numeric strings into booleans and numbers.
+The result is typed: `"true"` and `"false"`, in any case, become booleans, and ASCII digits, with at most one `.`, become numbers. In the earlier example, `service.port` is the number `3000`. The substitution happens after the JSON is parsed, so a value can hold any character, a Windows path's backslashes included. Keys aren't substituted, and `getConfig()` returns the file as written.
+
+Basic-auth credentials are substituted but not typed, so a password of digits, or one with a leading zero, stays as written.
+
+A placeholder outside a JSON string, such as `"port": ${PORT}`, isn't JSON. The SDK still reads such a file by substituting into its text first, as earlier versions did, with a `DeprecationWarning`. Put the placeholder in quotes instead.
 
 ### Search Paths
 
