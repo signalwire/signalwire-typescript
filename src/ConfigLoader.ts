@@ -267,7 +267,6 @@ export class ConfigLoader {
    * @param path - Dot-separated key path into the config object.
    * @param defaultValue - Value returned when the path does not exist.
    * @returns The resolved value, or defaultValue if not found.
-   * @throws Error for a value nested more than ten levels deep.
    */
   get<T = unknown>(path: string, defaultValue?: T): T {
     const value = this.lookup(path);
@@ -291,20 +290,23 @@ export class ConfigLoader {
 
   /**
    * `${VAR|default}` substituted into a value's strings, without typing the
-   * results: JSON objects and arrays are walked, anything else is left as it
-   * is.
+   * results: JSON objects and arrays are walked to any depth, anything else
+   * is left as it is. An object found inside itself is returned as it is.
    */
-  private substituteText(value: unknown, maxDepth = 10): unknown {
-    if (maxDepth <= 0) throw new Error('Maximum variable substitution depth exceeded');
+  private substituteText(value: unknown, walking: Set<object> = new Set()): unknown {
     if (typeof value === 'string') return this.interpolateEnvVars(value);
-    if (Array.isArray(value)) return value.map((item) => this.substituteText(item, maxDepth - 1));
-    if (isPlainObject(value)) {
+    if (!Array.isArray(value) && !isPlainObject(value)) return value;
+    if (walking.has(value)) return value;
+    walking.add(value);
+    try {
+      if (Array.isArray(value)) return value.map((item) => this.substituteText(item, walking));
       // fromEntries defines each key as data, so a "__proto__" key stays a key
       return Object.fromEntries(
-        Object.entries(value).map(([k, v]) => [k, this.substituteText(v, maxDepth - 1)]),
+        Object.entries(value).map(([k, v]) => [k, this.substituteText(v, walking)]),
       );
+    } finally {
+      walking.delete(value);
     }
-    return value;
   }
 
   /**

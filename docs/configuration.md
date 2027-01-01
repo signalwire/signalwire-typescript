@@ -334,8 +334,9 @@ Use dot-separated paths to read and write nested values:
 ```typescript
 const config = new ConfigLoader('./config/agent.json');
 
-// Read nested values with optional defaults
-const port = config.get<number>('server.port', 3000);
+// Read nested values with optional defaults; get() doesn't type a
+// substituted value, so "${PORT|3000}" reads as the string "3000"
+const port = Number(config.get('server.port', 3000));
 const agentName = config.get<string>('agent.name', 'default-agent');
 
 // Check existence
@@ -346,7 +347,7 @@ if (config.has('auth.password')) {
 // Write nested values (intermediate objects created automatically)
 config.set('agent.temperature', 0.7);
 
-// Get a shallow copy of the whole config
+// Get a copy of the whole config, with values substituted
 const all = config.getConfig();
 
 // Get one top-level section, with values substituted and typed

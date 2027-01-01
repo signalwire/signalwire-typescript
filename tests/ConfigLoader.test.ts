@@ -177,24 +177,40 @@ describe("substituteVars coerces a result as the reference's substitute_vars doe
   });
 });
 
-describe('get() keeps the depth limit substitute_vars has', () => {
+describe('substitution depth', () => {
   const nest = (levels: number): unknown => {
     let value: unknown = 'leaf';
     for (let i = 0; i < levels; i++) value = { nested: value };
     return value;
   };
 
-  it('throws past ten levels, as getSection() and the reference do', () => {
+  it('getSection() throws past ten levels, as the reference does', () => {
     const config = new ConfigLoader().loadFromObject({ top: nest(10) });
-    expect(() => config.get('top')).toThrow('Maximum variable substitution depth exceeded');
+    expect(() => config.getSection('top')).toThrow('Maximum variable substitution depth exceeded');
     expect(() => new ConfigLoader().substituteVars(nest(10))).toThrow(
       'Maximum variable substitution depth exceeded',
     );
   });
 
-  it('reads nine levels', () => {
+  it('getSection() reads nine levels', () => {
     const config = new ConfigLoader().loadFromObject({ top: nest(9) });
-    expect(JSON.stringify(config.get('top'))).toBe(JSON.stringify(nest(9)));
+    expect(JSON.stringify(config.getSection('top'))).toBe(JSON.stringify(nest(9)));
+  });
+
+  it('get() and getConfig() read a config nested any depth, such as an embedded SWML document', () => {
+    const config = new ConfigLoader().loadFromObject({ top: nest(30), port: 1 });
+    expect(JSON.stringify(config.get('top'))).toBe(JSON.stringify(nest(30)));
+    expect(JSON.stringify(config.getConfig())).toBe(JSON.stringify({ top: nest(30), port: 1 }));
+  });
+
+  it('get() and getConfig() return an object that refers to itself', () => {
+    const loop: Record<string, unknown> = { name: 'loop' };
+    loop['self'] = loop;
+    const config = new ConfigLoader().loadFromObject({ loop });
+    const value = config.get<Record<string, unknown>>('loop');
+    expect(value['name']).toBe('loop');
+    expect(value['self']).toBe(loop);
+    expect(() => config.getConfig()).not.toThrow();
   });
 
   it('keeps a "__proto__" key as a key', () => {

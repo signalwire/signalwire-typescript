@@ -11,6 +11,7 @@ follows [Semantic Versioning](https://semver.org/).
   into its text before. A variable's value is used as it is: an escape such
   as `\n` in it stays two characters, where the JSON parser used to decode
   it, and a value's quotes and backslashes no longer break the file.
+  `getConfig()` returns a deep copy, with values substituted as before.
 - An agent reads its config file's `service` section, and a `WebService` its
   own, with `getSection()`, as the Python SDK does, so `"${PORT|3000}"` is
   the number `3000` and `"${CORS|false}"` is `false`. A `WebService` read
@@ -30,8 +31,9 @@ follows [Semantic Versioning](https://semver.org/).
   can't hold exactly as a string, rather than rounding them, and leave a
   `Date`, `Map` or other non-JSON object as it is.
 - `ConfigLoader.get()` and `has()` follow only a value's own keys
-  (`get('toString')` gave a function), and `substituteVars()` keeps a
-  `"__proto__"` key as a key.
+  (`get('toString')` gave a function), `has()` is false for a path through
+  `__proto__` or `constructor`, as `get()` already ignored one, and
+  `substituteVars()` keeps a `"__proto__"` key as a key.
 - `enableDebugEvents()` puts `debug_webhook_url` and `debug_webhook_level` in
   the AI params, where the platform reads them, as the Python SDK does. At
   the top of the `ai` verb they were ignored, so no debug event was sent.

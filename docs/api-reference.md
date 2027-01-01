@@ -3397,7 +3397,7 @@ constructor(filePaths?: string | string[])
 | `hasConfig` | `()` | `boolean` | Whether a file or object was loaded |
 | `configPaths` | (getter) | `string[]` | The paths passed to the constructor |
 
-`get()` and `has()` follow only a value's own keys. `get()` and `set()` ignore paths that contain `__proto__`, `constructor` or `prototype`.
+`get()` and `has()` follow only a value's own keys. `get()`, `has()` and `set()` ignore paths that contain `__proto__`, `constructor` or `prototype`.
 
 ### Logger
 
