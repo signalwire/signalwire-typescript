@@ -82,7 +82,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { _publicFetch } from '../PublicFetch.js';
-import { _atoi as atoi, _isTrue as isTrue } from '../Switches.js';
+import { _leadingInt as leadingInt, _isTrue as isTrue } from '../Switches.js';
 
 /** The result the platform returns when nothing produced an output. */
 export const PLATFORM_ERROR_RESPONSE = 'There was an error processing this request.';
@@ -1318,7 +1318,11 @@ function processForeach(run: Run, foreach: unknown, data: Data): void {
   const limit = objectItem(foreach, 'max');
   if (limit !== MISSING) {
     const max =
-      typeof limit === 'string' ? atoi(limit) : typeof limit === 'number' ? Math.trunc(limit) : 0;
+      typeof limit === 'string'
+        ? leadingInt(limit)
+        : typeof limit === 'number'
+          ? Math.trunc(limit)
+          : 0;
     if (max > 0) count = Math.min(count, max);
   }
   const parts: string[] = [];

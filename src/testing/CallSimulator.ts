@@ -30,7 +30,7 @@ import { FunctionResult } from '../FunctionResult.js';
 import { RESERVED_FUNCTION_NAMES } from '../SemanticGate.js';
 import { SwaigFunction } from '../SwaigFunction.js';
 import { _pyStr as pyStr } from '../PyCompat.js';
-import { _isTrue as isTrue, _switchTrue as switchTrue } from '../Switches.js';
+import { _isTrue as isTrue, _readsAsOn as readsAsOn } from '../Switches.js';
 import type { CallNext, ToolMiddleware } from '../ToolMiddleware.js';
 
 type Json = Record<string, unknown>;
@@ -1135,7 +1135,7 @@ function initialWait(params: Json): number {
   const direction = params['direction'];
   if (typeof direction === 'string' && direction.toLowerCase() === 'outbound') turns = 1;
   const wait: unknown = params['wait_for_user'];
-  if (wait !== undefined && wait !== null) turns = switchTrue(pyStr(wait)) ? 1 : 0;
+  if (wait !== undefined && wait !== null) turns = readsAsOn(pyStr(wait)) ? 1 : 0;
   if (isTrue(params['speak_when_spoken_to'])) turns = 1;
   return turns;
 }
