@@ -16,6 +16,23 @@ export const MAX_SKILL_INPUT_LENGTH = 1000;
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
+ * @internal The credentials after an `Authorization` header's scheme, or
+ * null when the header is absent or names another scheme. The scheme is
+ * matched without regard to case (RFC 7235), as the served routes' basic-auth
+ * middleware and the reference's FastAPI `HTTPBasic` / `HTTPBearer` match it;
+ * a single space separates it from the credentials.
+ * @param header - The `Authorization` header value.
+ * @param scheme - The scheme to expect, e.g. `Basic` or `Bearer`.
+ * @returns The text after the scheme and its space, or null.
+ */
+export function _authSchemeParam(header: string | null | undefined, scheme: string): string | null {
+  if (!header) return null;
+  const space = header.indexOf(' ');
+  if (space < 0 || header.slice(0, space).toLowerCase() !== scheme.toLowerCase()) return null;
+  return header.slice(space + 1);
+}
+
+/**
  * Copy properties from `source` to `target`, filtering out prototype-pollution keys.
  * Drop-in replacement for `Object.assign(target, source)` where `source` is untrusted.
  * @param target - The object to assign into.

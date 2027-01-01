@@ -16,11 +16,12 @@ import type { HostAppRouter } from './web.js';
 import { cors } from 'hono/cors';
 import { basicAuth } from 'hono/basic-auth';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { corsOriginsFromEnv } from './SecurityUtils.js';
+import { corsOriginsFromEnv, _authSchemeParam } from './SecurityUtils.js';
 import { SwmlBuilder } from './SwmlBuilder.js';
 import { SchemaUtils } from './SchemaUtils.js';
 import { SslConfig } from './SslConfig.js';
-import { ConfigLoader } from './ConfigLoader.js';
+import { ConfigLoader, _coerceConfigValues } from './ConfigLoader.js';
+import { _pyInt as pyInt, _pyRepr as pyRepr, _pyTruthy as pyTruthy } from './PyCompat.js';
 import { getLogger, Logger } from './Logger.js';
 import {
   SwaigFunction,
@@ -128,6 +129,11 @@ export class VerbHandlerRegistry {
 
 // ── Security config ────────────────────────────────────────────────────
 
+/** Whether a value is a plain JSON object. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Unified security configuration.
  * Mirrors Python SDK's `SecurityConfig` — reads from env vars and optional config file.
@@ -215,34 +221,109 @@ export class SecurityConfig {
     }
   }
 
+  /**
+   * Apply a config file's `security` section over the defaults and the
+   * environment, as the reference's `_load_config_file` does. The keys are
+   * the reference's flat snake_case names: `ssl_enabled`, `ssl_cert_path`,
+   * `ssl_key_path`, `domain`, `allowed_hosts`, `cors_origins`, `use_hsts`
+   * and `hsts_max_age`. This SDK's earlier spelling,
+   * `security.ssl.{enabled,certPath,keyPath,domain}`, is still read, and the
+   * flat keys win over it. Basic auth comes from `security.auth.basic` (or
+   * the earlier `security.basicAuth`).
+   */
   private loadFromConfigFile(filePath: string): void {
+    let loader: ConfigLoader;
     try {
-      const loader = new ConfigLoader(filePath);
-      const ssl = loader.get('security.ssl') as Record<string, unknown> | undefined;
-      if (ssl) {
-        if (ssl['enabled'] !== undefined) this.sslEnabled = !!ssl['enabled'];
-        if (typeof ssl['certPath'] === 'string') this.sslCertPath = ssl['certPath'];
-        if (typeof ssl['keyPath'] === 'string') this.sslKeyPath = ssl['keyPath'];
-        if (typeof ssl['domain'] === 'string') this.domain = ssl['domain'];
-      }
-      // `security.auth.basic` is the reference's key; `security.basicAuth` is
-      // this SDK's earlier spelling, still read. The config file takes
-      // precedence over the environment.
-      for (const key of ['security.basicAuth', 'security.auth.basic']) {
-        const auth = loader.get(key) as Record<string, unknown> | undefined;
-        if (!auth || typeof auth !== 'object') continue;
-        // An empty value sets nothing: an empty password would otherwise
-        // erase a working one from the environment and leave the service
-        // with no configured credentials.
-        if (typeof auth['user'] === 'string' && auth['user']) this.basicAuthUser = auth['user'];
-        if (typeof auth['password'] === 'string' && auth['password']) {
-          this.basicAuthPassword = auth['password'];
-          this.basicAuthSource = 'config file';
-        }
-      }
+      loader = new ConfigLoader(filePath);
     } catch {
       // Config file load failures are non-fatal
+      return;
     }
+    // As the reference reads it: "true"/"false" and digit strings typed. The
+    // file's load substituted ${VAR} already; getSection() would substitute
+    // a second time.
+    const raw = loader.get('security');
+    const section = isRecord(raw) ? (_coerceConfigValues(raw) as Record<string, unknown>) : {};
+
+    const legacy = section['ssl'];
+    if (isRecord(legacy)) {
+      if (legacy['enabled'] !== undefined) this.sslEnabled = !!legacy['enabled'];
+      if (typeof legacy['certPath'] === 'string') this.sslCertPath = legacy['certPath'];
+      if (typeof legacy['keyPath'] === 'string') this.sslKeyPath = legacy['keyPath'];
+      if (typeof legacy['domain'] === 'string') this.domain = legacy['domain'];
+    }
+
+    if ('ssl_enabled' in section) this.sslEnabled = pyTruthy(section['ssl_enabled']);
+    const path = (value: unknown, current: string | null): string | null =>
+      value === null ? null : typeof value === 'string' ? value : current;
+    if ('ssl_cert_path' in section) {
+      this.sslCertPath = path(section['ssl_cert_path'], this.sslCertPath);
+    }
+    if ('ssl_key_path' in section) {
+      this.sslKeyPath = path(section['ssl_key_path'], this.sslKeyPath);
+    }
+    if ('domain' in section) this.domain = path(section['domain'], this.domain);
+
+    // A value the reference refuses (it raises) throws here too, rather than
+    // leaving the default: a wildcard host list, or a year of HSTS.
+    if ('allowed_hosts' in section) {
+      this.allowedHosts = SecurityConfig.configList('allowed_hosts', section['allowed_hosts']);
+    }
+    if ('cors_origins' in section) {
+      this.corsOrigins = SecurityConfig.configList('cors_origins', section['cors_origins']);
+    }
+    if ('use_hsts' in section) this.useHsts = pyTruthy(section['use_hsts']);
+    if ('hsts_max_age' in section) {
+      const value = section['hsts_max_age'];
+      const maxAge = typeof value === 'boolean' ? Number(value) : pyInt(value);
+      if (maxAge === null) {
+        throw new Error(`security.hsts_max_age must be an integer, got ${pyRepr(value)}`);
+      }
+      this.hstsMaxAge = maxAge;
+    }
+
+    // `security.auth.basic` is the reference's key; `security.basicAuth` is
+    // this SDK's earlier spelling, still read. The config file takes
+    // precedence over the environment.
+    for (const key of ['security.basicAuth', 'security.auth.basic']) {
+      const auth = loader.get(key) as Record<string, unknown> | undefined;
+      if (!auth || typeof auth !== 'object') continue;
+      // An empty value sets nothing: an empty password would otherwise
+      // erase a working one from the environment and leave the service
+      // with no configured credentials.
+      if (typeof auth['user'] === 'string' && auth['user']) this.basicAuthUser = auth['user'];
+      if (typeof auth['password'] === 'string' && auth['password']) {
+        this.basicAuthPassword = auth['password'];
+        this.basicAuthSource = 'config file';
+      }
+    }
+
+    // The checks below read the resolved values, not the environment's.
+    this.sslConfig = new SslConfig({
+      enabled: this.sslEnabled,
+      ...(this.sslCertPath !== null ? { certPath: this.sslCertPath } : {}),
+      ...(this.sslKeyPath !== null ? { keyPath: this.sslKeyPath } : {}),
+      ...(this.domain !== null ? { domain: this.domain } : {}),
+    });
+  }
+
+  /**
+   * A config file's host or origin list, as the reference's `_parse_list`
+   * reads one: a list as given, `"*"`, or a comma-separated string.
+   * @throws Error for any other value, which the reference also refuses.
+   */
+  private static configList(key: string, value: unknown): string[] {
+    if (Array.isArray(value)) return value.map(String);
+    if (typeof value !== 'string') {
+      throw new Error(
+        `security.${key} must be a list or a comma-separated string, got ${pyRepr(value)}`,
+      );
+    }
+    if (value === '*') return ['*'];
+    return value
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
   }
 
   /**
@@ -1377,11 +1458,11 @@ export class SWMLService {
     // Auth is only enforced when credentials were explicitly provided or came
     // from the environment; auto-generated credentials are not enforced.
     if (!this.authCredentials || this.authSource === 'generated') return true;
-    const authHeader = headers['authorization'] ?? headers['Authorization'];
-    if (!authHeader || !authHeader.startsWith('Basic ')) return false;
+    const encoded = _authSchemeParam(headers['authorization'] ?? headers['Authorization'], 'Basic');
+    if (encoded === null) return false;
     let decoded: string;
     try {
-      decoded = Buffer.from(authHeader.slice(6), 'base64').toString('utf-8');
+      decoded = Buffer.from(encoded, 'base64').toString('utf-8');
     } catch {
       return false;
     }

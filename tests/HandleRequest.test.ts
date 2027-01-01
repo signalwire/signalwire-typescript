@@ -159,3 +159,47 @@ describe('a subclass handleRequest() override decides served requests', () => {
     expect(agent.seen).toEqual(['acme']);
   });
 });
+
+describe('handleRequest reads the auth scheme without regard to case (RFC 7235)', () => {
+  // The served routes' basic-auth middleware already does; a direct call
+  // answered 401 to the same request.
+  const header = (scheme: string, creds: string) =>
+    `${scheme} ${Buffer.from(creds).toString('base64')}`;
+
+  it.each(['basic', 'BASIC'])('SWMLService accepts %s', async (scheme) => {
+    const svc = new SWMLService({ name: 'ivr', basicAuth: ['admin', 'secret'] });
+    svc.addVerb('answer', {});
+    const url = 'http://localhost:3000/';
+    const [ok] = await svc.handleRequest('GET', url, {
+      authorization: header(scheme, 'admin:secret'),
+    });
+    expect(ok).toBe(200);
+    const [bad] = await svc.handleRequest('GET', url, {
+      authorization: header(scheme, 'admin:no'),
+    });
+    expect(bad).toBe(401);
+  });
+
+  it.each(['basic', 'BASIC'])('AgentBase accepts %s', async (scheme) => {
+    const agent = new AgentBase({ name: 'case', route: '/', basicAuth: ['u', 'p'] });
+    agent.setPromptText('hi');
+    const url = 'http://localhost/';
+    const [ok] = await agent.handleRequest('GET', url, { authorization: header(scheme, 'u:p') });
+    expect(ok).toBe(200);
+    const [bad] = await agent.handleRequest('GET', url, { authorization: header(scheme, 'u:x') });
+    expect(bad).toBe(401);
+    // The served route agrees.
+    const served = await agent.getApp().request('/', {
+      headers: { Authorization: header(scheme, 'u:p') },
+    });
+    expect(served.status).toBe(200);
+  });
+
+  it('refuses a scheme with no space after it', async () => {
+    const agent = new AgentBase({ name: 'case', route: '/', basicAuth: ['u', 'p'] });
+    const [status] = await agent.handleRequest('GET', 'http://localhost/', {
+      authorization: 'Basic' + Buffer.from('u:p').toString('base64'),
+    });
+    expect(status).toBe(401);
+  });
+});

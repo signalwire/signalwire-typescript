@@ -78,10 +78,10 @@ export class SessionManager {
   }
 
   /**
-   * Generate a signed, base64url-encoded token binding a function name to a call ID.
+   * Generate a signed token binding a function name to a call ID.
    * @param functionName - The SWAIG function name to bind.
    * @param callId - The call ID to bind.
-   * @returns A base64url-encoded token string.
+   * @returns The token, in urlsafe base64 with its `=` padding.
    */
   generateToken(functionName: string, callId: string): string {
     const expiry = Math.floor(Date.now() / 1000) + this.tokenExpirySecs;
@@ -90,7 +90,10 @@ export class SessionManager {
     const message = `${callId}:${functionName}:${expiry}:${nonce}`;
     const signature = createHmac('sha256', this.secretKey).update(message).digest('hex');
     const token = `${callId}.${functionName}.${expiry}.${nonce}.${signature}`;
-    const encoded = Buffer.from(token).toString('base64url');
+    // urlsafe base64 with its '=' padding, as the reference's
+    // urlsafe_b64encode writes it: the reference's decoder refuses a token
+    // without it. Node's 'base64url' drops the padding.
+    const encoded = Buffer.from(token).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
     this.log.debug('created_token', { function: functionName, call_id: callId });
     return encoded;
   }
@@ -101,7 +104,7 @@ export class SessionManager {
    * exposes `generate_token` and `create_tool_token`).
    * @param functionName - The SWAIG function name to bind.
    * @param callId - The call ID to bind.
-   * @returns A base64url-encoded token string.
+   * @returns The token, in urlsafe base64 with its `=` padding.
    */
   createToolToken(functionName: string, callId: string): string {
     return this.generateToken(functionName, callId);
@@ -111,7 +114,8 @@ export class SessionManager {
    * Validate a token against the expected call ID and function name.
    * @param callId - The expected call ID.
    * @param functionName - The expected function name.
-   * @param token - The base64url-encoded token to validate.
+   * @param token - The token to validate, urlsafe base64 with or without its
+   *   padding.
    * @returns True if the token is valid and not expired.
    */
   validateToken(callId: string, functionName: string, token: string): boolean {
@@ -189,7 +193,8 @@ export class SessionManager {
    * logical token; just be careful not to pass arguments in the wrong order
    * when switching between the two names.
    * @param functionName - The expected function name.
-   * @param token - The base64url-encoded token to validate.
+   * @param token - The token to validate, urlsafe base64 with or without its
+   *   padding.
    * @param callId - The expected call ID.
    * @returns True if the token is valid and not expired.
    */

@@ -3,6 +3,28 @@
 All notable changes to `@signalwire/sdk` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## 3.19.3 (2026-12-31)
+
+### Fixed
+
+- TLS set in a config file is read under the Python SDK's keys:
+  `security.ssl_enabled`, `ssl_cert_path`, `ssl_key_path` and `domain`. The
+  SDK read only `security.ssl.{enabled,certPath,keyPath,domain}`, so a file
+  written the Python way was ignored and the agent served plain HTTP without
+  a warning. The earlier spelling still works, and the flat keys win over it.
+  `validateSslConfig()` and `getSslContextKwargs()` now see a file's paths.
+  The file's `allowed_hosts`, `cors_origins`, `use_hsts` and `hsts_max_age`
+  set the matching `SecurityConfig` fields; a value the Python SDK refuses
+  there throws when the service is constructed.
+- SWAIG tool tokens are minted in urlsafe base64 with their `=` padding, as
+  the Python SDK mints them. Without it, the Python SDK's decoder refused two
+  token lengths in three. Tokens without padding are still accepted.
+- The `Authorization` scheme is matched without regard to case (RFC 7235) in
+  `AuthHandler` and in a direct `handleRequest()` call, as the served routes
+  already matched it: `basic ...` and `bearer ...` work.
+- `ConfigLoader` types a substituted `".5"` or `"5."` as a number, as the
+  Python SDK does.
+
 ## 3.19.2 (2026-12-31)
 
 ### Fixed

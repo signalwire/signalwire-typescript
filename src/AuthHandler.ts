@@ -8,6 +8,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Context } from 'hono';
 import { getLogger } from './Logger.js';
+import { _authSchemeParam } from './SecurityUtils.js';
 
 /** Minimal Express/Connect-style request shape consumed by {@link AuthHandler.expressMiddleware}. */
 interface ExpressLikeRequest {
@@ -75,10 +76,8 @@ export class AuthHandler {
     // 1. Bearer token
     if (this.config.bearerToken) {
       const authHeader = headers['authorization'] || headers['Authorization'] || '';
-      if (authHeader.startsWith('Bearer ')) {
-        const token = authHeader.slice(7);
-        if (safeCompare(token, this.config.bearerToken)) return true;
-      }
+      const token = _authSchemeParam(authHeader, 'Bearer');
+      if (token !== null && safeCompare(token, this.config.bearerToken)) return true;
     }
 
     // 2. API Key
@@ -92,8 +91,9 @@ export class AuthHandler {
     // 3. Basic auth
     if (this.config.basicAuth) {
       const authHeader = headers['authorization'] || headers['Authorization'] || '';
-      if (authHeader.startsWith('Basic ')) {
-        const decoded = Buffer.from(authHeader.slice(6), 'base64').toString();
+      const encoded = _authSchemeParam(authHeader, 'Basic');
+      if (encoded !== null) {
+        const decoded = Buffer.from(encoded, 'base64').toString();
         const colonIdx = decoded.indexOf(':');
         if (colonIdx > 0) {
           const user = decoded.slice(0, colonIdx);

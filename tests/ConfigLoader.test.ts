@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { ConfigLoader } from '../src/ConfigLoader.js';
+import { ConfigLoader, _coerceConfigValues } from '../src/ConfigLoader.js';
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -152,5 +152,46 @@ describe('ConfigLoader', () => {
     config.loadFromObject({ safe: 'yes' });
     expect(config.get('__proto__', 'default')).toBe('default');
     expect(config.get('__proto__.constructor', 'default')).toBe('default');
+  });
+});
+
+describe("substituteVars coerces a result as the reference's substitute_vars does", () => {
+  // "true"/"false" in any case, ASCII digits to an int, and digits with at
+  // most one '.' (".5" and "5." included) to a float.
+  it.each([
+    ['TRUE', true],
+    ['False', false],
+    ['007', 7],
+    ['1.5', 1.5],
+    ['.5', 0.5],
+    ['5.', 5],
+    ['.', '.'],
+    ['1.2.3', '1.2.3'],
+    ['-1', '-1'],
+    ['1e3', '1e3'],
+    ['１２', '１２'],
+  ] as const)('%j gives %j', (text, expected) => {
+    expect(new ConfigLoader().substituteVars(text)).toBe(expected);
+  });
+});
+
+describe('_coerceConfigValues keeps the depth limit substitute_vars has', () => {
+  const nest = (levels: number): unknown => {
+    let value: unknown = 'leaf';
+    for (let i = 0; i < levels; i++) value = { nested: value };
+    return value;
+  };
+
+  it('throws past ten levels, as getSection() and the reference do', () => {
+    expect(() => _coerceConfigValues(nest(10))).toThrow(
+      'Maximum variable substitution depth exceeded',
+    );
+    expect(() => new ConfigLoader().substituteVars(nest(10))).toThrow(
+      'Maximum variable substitution depth exceeded',
+    );
+  });
+
+  it('reads nine levels', () => {
+    expect(JSON.stringify(_coerceConfigValues(nest(9)))).toBe(JSON.stringify(nest(9)));
   });
 });

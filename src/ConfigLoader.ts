@@ -320,15 +320,7 @@ export class ConfigLoader {
         },
       );
 
-      // Coerce to boolean
-      if (result.toLowerCase() === 'true') return true;
-      if (result.toLowerCase() === 'false') return false;
-      // Coerce to integer
-      if (/^\d+$/.test(result)) return parseInt(result, 10);
-      // Coerce to float
-      if (/^\d+\.\d+$/.test(result)) return parseFloat(result);
-
-      return result;
+      return _configScalar(result);
     }
 
     if (Array.isArray(value)) {
@@ -438,4 +430,49 @@ export class ConfigLoader {
       return '';
     });
   }
+}
+
+/**
+ * @internal A config string typed as the reference's `substitute_vars` types
+ * a result: `"true"` / `"false"` in any case to a boolean, ASCII digits to an
+ * integer, and ASCII digits with one `.` (`".5"` and `"5."` included) to a
+ * float. Anything else stays a string.
+ * @param text - The string, after substitution.
+ * @returns The typed value.
+ */
+export function _configScalar(text: string): string | number | boolean {
+  const lower = text.toLowerCase();
+  if (lower === 'true') return true;
+  if (lower === 'false') return false;
+  if (/^[0-9]+$/.test(text)) return parseInt(text, 10);
+  if (/^[0-9]*\.[0-9]*$/.test(text) && /[0-9]/.test(text)) return parseFloat(text);
+  return text;
+}
+
+/**
+ * @internal A config value with every string in it typed by
+ * {@link _configScalar}, without substituting `${VAR}` again: for a value a
+ * file's load has already substituted.
+ * @param value - The value (a string, object, array or primitive).
+ * @param maxDepth - How deep to walk objects and arrays, as `substituteVars`
+ *   limits it.
+ * @returns The typed value.
+ * @throws Error past `maxDepth` levels, as `substituteVars` does.
+ */
+export function _coerceConfigValues(value: unknown, maxDepth = 10): unknown {
+  if (maxDepth <= 0) {
+    throw new Error('Maximum variable substitution depth exceeded');
+  }
+  if (typeof value === 'string') return _configScalar(value);
+  if (Array.isArray(value)) return value.map((item) => _coerceConfigValues(item, maxDepth - 1));
+  if (value !== null && typeof value === 'object') {
+    // fromEntries defines each key as data, so a "__proto__" key stays a key.
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+        k,
+        _coerceConfigValues(v, maxDepth - 1),
+      ]),
+    );
+  }
+  return value;
 }
