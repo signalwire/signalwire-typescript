@@ -159,7 +159,7 @@ function checkGenericSafe(): void {
 // `$PORT ?? 3000` default, so the example can't be moved off its port. Only
 // the agent examples serve; the REST and RELAY examples' ports are call
 // parameters (an RTP or SIP port), not a server's.
-const LITERAL_PORT = /\bport:\s*(?:[\w.?]+\s*\?\?\s*)?\d+\b/;
+const LITERAL_PORT = /\bport:\s*(?:[\w.?]+\s*(?:\?\?|\|\|)\s*)?\d+\b/;
 
 function checkExamplePorts(): void {
   for (const root of ['examples']) {
@@ -181,25 +181,30 @@ function checkExamplePorts(): void {
 // names the REST API exposes (the FreeSWITCH connector) are not internals.
 const PLATFORM_INTERNALS = new RegExp(
   [
-    '\\bmod_[a-z][a-z_]*',
+    '\\bmod_(openai|infrastructure|signalwire|sofia|dptools|commands|conference|event_socket|curl|http_cache|json_cdr)\\b',
     '[sS]witchblade',
     'JObject',
     'swclt',
     'prime-rails',
     '\\bcheck_active\\b',
-    '[cC][jJ][sS][oO][nN]',
+    // not after a letter, so `_cjsonGet` counts and `specJson` doesn't
+    '(?<![A-Za-z])[cC][jJ][sS][oO][nN]',
     'libcurl',
     'CURLOPT_\\w+',
     'CURLINFO_\\w+',
-    'CURL_[A-Z_]+',
+    '\\bCURL_[A-Z_]+',
     'curl_easy_\\w+',
     'Curl_\\w+',
+    "\\bcurl's",
     "platform'?s curl",
     'as curl (does|follows|reports)',
-    'SWITCH_[A-Z_]+',
-    '\\bswitch_(core|channel|event|url|regex|true|xml|ivr|log|mutex|thread|stream|file|buffer)[a-z_]*',
+    '\\bSWITCH_[A-Z_]+',
+    '\\bswitch_(core|channel|event|url|regex|true|xml|ivr|log|mutex|thread|stream|file|buffer|caller|apr|api|rtp|media|frame|codec|hash)[a-z_]*',
     "FreeSWITCH's",
-    '\\b[a-z_]{3,}\\.(c|h|cpp)\\b',
+    // a C source file named in prose (`json.c`, "in url.cpp"), not `obj.c` in code
+    '`[a-z_]{3,}\\.(c|cpp)`',
+    '\\s\\([a-z_]{3,}\\.(c|cpp)\\)',
+    '\\b(in|from|see|of)\\s+[a-z_]{3,}\\.(c|cpp)\\b(?![.(\\[\\w])',
     '\\b\\w+\\.(c|cpp|h):\\d+',
     '\\b[A-Z]\\w+\\.cs\\b',
   ].join('|'),
