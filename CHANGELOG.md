@@ -3,6 +3,42 @@
 All notable changes to `@signalwire/sdk` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## 3.20.1 (2027-01-01)
+
+### Changed
+
+- `ConfigLoader.get()` substitutes `${VAR}` into the value it returns and
+  types the result, as the Python SDK's `get()` does and as `getSection()`
+  already did: `"${PORT|3000}"` reads as the number `3000`, not the string
+  `"3000"`. `getConfig()` returns the file as written, and keys aren't
+  substituted. An agent's `service.port` from a config file is now a number.
+
+### Fixed
+
+- A config file whose `${VAR}` value holds a backslash (any Windows path) or
+  a double quote loads. The SDK spliced values into the JSON text before
+  parsing it, so such a file didn't parse, and the service fell back to its
+  defaults, TLS off included. The file is now parsed as written and values
+  are substituted after. A placeholder outside a JSON string
+  (`"port": ${PORT}`) is still read, with a `DeprecationWarning`. Basic-auth
+  credentials stay text, so a password of digits or with a leading zero is
+  kept as written.
+- `ConfigLoader.get()` and `has()` find only an object's own keys
+  (`get('toString')` gave a function), and `substituteVars()` keeps a
+  `"__proto__"` key as a key.
+- `enableDebugEvents()` puts `debug_webhook_url` and `debug_webhook_level` in
+  the AI params, where the platform reads them, as the Python SDK does. At
+  the top of the `ai` verb they were ignored, so no debug event was sent.
+  The webhook carries the agent's SWAIG query params, as its other webhooks
+  do, and a `BedrockAgent` keeps them in its params.
+- The `answer`, `record_call` and `set` verbs an agent renders are checked
+  against the schema, as the Python SDK checks them, so a bad `recordFormat`
+  throws rather than sending SWML the platform refuses.
+- The `custom-path`, `multi-agent` and `multi-endpoint` examples honour
+  `$PORT`.
+- Comments, docs and tests describe what the platform does, without naming
+  how it is built; lint now checks for it.
+
 ## 3.20.0 (2027-01-01)
 
 Parity with signalwire-python 3.20.0.
