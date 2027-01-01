@@ -77,7 +77,7 @@ describe('ConfigLoader', () => {
   it('interpolates env vars with defaults', () => {
     const config = new ConfigLoader(join(TEST_DIR, 'env-test.json'));
     expect(config.get('host')).toBe('localhost');
-    expect(config.get('port')).toBe(8080); // typed, as the reference's get() types it
+    expect(config.get('port')).toBe('8080');
     // secret has no default and no env var, so empty string
     expect(config.get('secret')).toBe('');
   });
@@ -216,7 +216,7 @@ describe('get() keeps the depth limit substitute_vars has', () => {
 
 describe('${VAR} substituted into parsed values, as the reference does', () => {
   let dir: string;
-  const VARS = ['CFG_T_PATH', 'CFG_T_PASS'];
+  const VARS = ['CFG_T_PATH', 'CFG_T_PASS', 'CFG_T_A', 'CFG_T_B'];
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'sw-cfg-'));
@@ -244,39 +244,72 @@ describe('${VAR} substituted into parsed values, as the reference does', () => {
     expect(config.get('pass')).toBe('a"b\\c');
   });
 
-  it('types a value get() returns, as the reference get() does', () => {
+  it("types a value getSection() returns, as the reference's get() does; get() doesn't", () => {
     const config = new ConfigLoader(
-      write(
-        JSON.stringify({
-          port: '${CFG_T_UNSET|8080}',
-          on: '${CFG_T_UNSET|TRUE}',
-          nested: { n: '${CFG_T_UNSET|2}' },
-        }),
-      ),
+      write(JSON.stringify({ svc: { port: '${CFG_T_UNSET|8080}', on: '${CFG_T_UNSET|TRUE}' } })),
     );
-    expect(config.get('port')).toBe(8080);
-    expect(config.get('on')).toBe(true);
-    expect(config.get('nested')).toEqual({ n: 2 });
+    expect(config.get('svc')).toEqual({ port: '8080', on: 'TRUE' });
+    expect(config.getSection('svc')).toEqual({ port: 8080, on: true });
   });
 
-  it('leaves getConfig() and the keys as the file wrote them', () => {
+  it('substitutes values once, in every reader', () => {
+    process.env['CFG_T_A'] = '${CFG_T_B}';
+    process.env['CFG_T_B'] = 'x';
+    const config = new ConfigLoader(write(JSON.stringify({ s: { v: '${CFG_T_A}' } })));
+    expect(config.get('s.v')).toBe('${CFG_T_B}');
+    expect(config.getSection('s')).toEqual({ v: '${CFG_T_B}' });
+    expect(config.getConfig()).toEqual({ s: { v: '${CFG_T_B}' } });
+    expect(config.mergeWithEnv('CFG_T_NONE_')).toEqual({ s: { v: '${CFG_T_B}' } });
+  });
+
+  it("doesn't substitute keys", () => {
     const config = new ConfigLoader(
       write(JSON.stringify({ '${CFG_T_UNSET|k}': '${CFG_T_UNSET|v}' })),
     );
-    expect(config.getConfig()).toEqual({ '${CFG_T_UNSET|k}': '${CFG_T_UNSET|v}' });
+    expect(config.getConfig()).toEqual({ '${CFG_T_UNSET|k}': 'v' });
   });
 
-  it("finds only the file's own keys", () => {
-    const config = new ConfigLoader(write('{"a": {}}'));
+  it("finds only the file's own keys, into objects and arrays", () => {
+    const config = new ConfigLoader(write('{"a": {}, "list": [{"b": 1}]}'));
     expect(config.get('toString', 'none')).toBe('none');
     expect(config.get('a.constructor', 'none')).toBe('none');
+    expect(config.has('a.constructor')).toBe(false);
+    expect(config.get('list.0.b')).toBe(1);
+    expect(config.has('list.0')).toBe(true);
+  });
+
+  it('leaves an object that JSON has no form for as it is', () => {
+    const when = new Date(0);
+    const config = new ConfigLoader().loadFromObject({ when, map: new Map([['k', 'v']]) });
+    expect(config.get('when')).toBe(when);
+    expect(config.get('map')).toBeInstanceOf(Map);
+    expect(config.getSection('when')).toBe(when);
+  });
+
+  it('keeps digits a number would round as text', () => {
+    const config = new ConfigLoader().loadFromObject({
+      s: { id: '12345678901234567890', n: '42' },
+    });
+    expect(config.getSection('s')).toEqual({ id: '12345678901234567890', n: 42 });
+  });
+
+  it('keeps a backslash as written, where the text substitution read \\n as a newline', () => {
+    process.env['CFG_T_PATH'] = 'C:\\new\\tls.pem';
+    const config = new ConfigLoader(write(JSON.stringify({ cert: '${CFG_T_PATH}' })));
+    expect(config.get('cert')).toBe('C:\\new\\tls.pem');
   });
 
   it('still reads a placeholder outside a JSON string, with a deprecation warning', () => {
     const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     try {
-      const config = new ConfigLoader(write('{"port": ${CFG_T_UNSET|3000}}'));
+      process.env['CFG_T_PASS'] = 'ab${cd}ef';
+      const config = new ConfigLoader(
+        write('{"port": ${CFG_T_UNSET|3000}, "pass": "${CFG_T_PASS}"}'),
+      );
       expect(config.get('port')).toBe(3000);
+      // A placeholder inside a string is substituted once, by the reader
+      expect(config.get('pass')).toBe('ab${cd}ef');
+      expect(config.getConfig()).toEqual({ port: 3000, pass: 'ab${cd}ef' });
       new ConfigLoader(write('{"port": ${CFG_T_UNSET|3000}}'));
       expect(warn).toHaveBeenCalledTimes(1);
       expect(String(warn.mock.calls[0]![0])).toMatch(/outside a JSON string is deprecated/);

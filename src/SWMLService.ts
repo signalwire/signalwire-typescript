@@ -239,10 +239,9 @@ export class SecurityConfig {
       // Config file load failures are non-fatal
       return;
     }
-    // As the reference reads it: ${VAR} substituted, and "true"/"false" and
-    // digit strings typed
-    const raw = loader.get('security');
-    const section = isRecord(raw) ? raw : {};
+    // As the reference reads it (get_section): ${VAR} substituted, and
+    // "true"/"false" and digit strings typed
+    const section = loader.getSection('security');
 
     const legacy = section['ssl'];
     if (isRecord(legacy)) {
@@ -284,25 +283,19 @@ export class SecurityConfig {
     // `security.auth.basic` is the reference's key; `security.basicAuth` is
     // this SDK's earlier spelling, still read. The config file takes
     // precedence over the environment.
-    // Credentials are text: ${VAR} is substituted but the result isn't
-    // typed, so a password of digits, or with a leading zero, stays as
+    // Credentials are text: get() substitutes ${VAR} without typing the
+    // result, so a password of digits, or with a leading zero, stays as
     // written. (The reference would make "12345" an int, which no request
     // matches.)
-    const written = loader.getConfig()['security'];
-    const credentials = isRecord(written) ? written : {};
-    const basic = isRecord(credentials['auth']) ? credentials['auth']['basic'] : undefined;
-    for (const auth of [credentials['basicAuth'], basic]) {
+    for (const key of ['security.basicAuth', 'security.auth.basic']) {
+      const auth = loader.get(key);
       if (!isRecord(auth)) continue;
-      const text = (value: unknown): string =>
-        typeof value === 'string' ? loader.interpolateEnvVars(value) : '';
       // An empty value sets nothing: an empty password would otherwise
       // erase a working one from the environment and leave the service
       // with no configured credentials.
-      const user = text(auth['user']);
-      const password = text(auth['password']);
-      if (user) this.basicAuthUser = user;
-      if (password) {
-        this.basicAuthPassword = password;
+      if (typeof auth['user'] === 'string' && auth['user']) this.basicAuthUser = auth['user'];
+      if (typeof auth['password'] === 'string' && auth['password']) {
+        this.basicAuthPassword = auth['password'];
         this.basicAuthSource = 'config file';
       }
     }

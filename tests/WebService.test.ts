@@ -271,6 +271,24 @@ describe('WebService config file search', () => {
     }
   });
 
+  it('types ${VAR} values in the service section, as the reference reads it', () => {
+    const configFile = join(root, 'typed.json');
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        service: {
+          port: '${WS_T_UNSET|9124}',
+          enableDirectoryBrowsing: '${WS_T_UNSET|true}',
+          enableCors: '${WS_T_UNSET|false}',
+        },
+      }),
+    );
+    const web = new WebService({ configFile });
+    expect(web.port).toBe(9124);
+    expect(web.enableDirectoryBrowsing).toBe(true);
+    expect(web.enableCors).toBe(false);
+  });
+
   it('loads a valid web_service.json found by the search', () => {
     writeFileSync(join(root, 'web_service.json'), JSON.stringify({ service: { port: 9123 } }));
     const cwd = process.cwd();

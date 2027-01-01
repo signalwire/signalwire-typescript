@@ -288,12 +288,14 @@ const config3 = new ConfigLoader(['./agent.local.json', './agent.json']);
 
 ### Environment Variable Substitution
 
-`load()` parses the file as written. `get()`, `getSection()` and `mergeWithEnv()` replace every `${VAR}` and `${VAR|default}` in the values they return, as the Python SDK does:
+`load()` parses the file as written. Each reader (`get()`, `getSection()`, `getConfig()` and `mergeWithEnv()`) replaces every `${VAR}` and `${VAR|default}` in the strings it returns, once:
 
 - `${VAR}` becomes the value of `VAR`, or an empty string if `VAR` is unset.
 - `${VAR|default}` becomes the value of `VAR`, or `default` if `VAR` is unset.
 
-The result is typed: `"true"` and `"false"`, in any case, become booleans, and ASCII digits, with at most one `.`, become numbers. In the earlier example, `service.port` is the number `3000`. The substitution happens after the JSON is parsed, so a value can hold any character, a Windows path's backslashes included. Keys aren't substituted, and `getConfig()` returns the file as written.
+The substitution happens after the JSON is parsed, so a value can hold any character, a Windows path's backslashes included, and an escape such as `\n` in a variable stays two characters. Keys aren't substituted.
+
+`getSection()` and `mergeWithEnv()` also type the result, as the Python SDK's readers do: `"true"` and `"false"`, in any case, become booleans, and ASCII digits, with at most one `.`, become numbers. Digits past what a number holds exactly stay a string. `get()` and `getConfig()` return the substituted text without typing it. The SDK reads its own sections with `getSection()`, so in the earlier example, the agent's port is the number `3000`.
 
 Basic-auth credentials are substituted but not typed, so a password of digits, or one with a leading zero, stays as written.
 

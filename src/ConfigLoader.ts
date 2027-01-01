@@ -10,12 +10,56 @@ import { resolve, join } from 'node:path';
 import { homedir } from 'node:os';
 import { _warnDeprecated as warnDeprecated } from './Deprecation.js';
 
-/** A JSON object: not null and not an array. */
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+/** An object literal's kind of object: what JSON gives, not a Date or a Map. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value) as unknown;
+  return proto === Object.prototype || proto === null;
 }
 
 const ENV_VAR_PATTERN = /\$\{([^}|]+)(?:\|([^}]*))?\}/g;
+const ENV_VAR_AT = /\$\{([^}|]+)(?:\|([^}]*))?\}/y;
+
+/** A placeholder's value: the variable, else its default, else an empty string. */
+function envValue(varName: string, defaultValue?: string): string {
+  return process.env[varName.trim()] ?? defaultValue ?? '';
+}
+
+/** Substitute the placeholders in JSON text that aren't inside a string. */
+function substituteOutsideStrings(text: string): string {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length;) {
+    const ch = text[i]!;
+    if (inString) {
+      if (ch === '\\') {
+        out += text.slice(i, i + 2);
+        i += 2;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      out += ch;
+      i++;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    if (ch === '$') {
+      ENV_VAR_AT.lastIndex = i;
+      const match = ENV_VAR_AT.exec(text);
+      if (match) {
+        out += envValue(match[1]!, match[2]);
+        i = ENV_VAR_AT.lastIndex;
+        continue;
+      }
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/** A path's raw value, or NOT_FOUND. Each name is one of an object's or array's own keys. */
+const NOT_FOUND: unique symbol = Symbol('not found');
 
 /** JSON configuration file loader with environment variable interpolation and dot-notation access. */
 export class ConfigLoader {
@@ -65,11 +109,11 @@ export class ConfigLoader {
 
   /**
    * Load configuration from a JSON file, as written. `${VAR|default}` is
-   * substituted into the values {@link get}, {@link getSection} and
-   * {@link mergeWithEnv} return, as the Python SDK does, so a value can hold
-   * any character. A placeholder outside a JSON string (`"port": ${PORT}`)
-   * isn't JSON; it is still read, by substituting into the file's text
-   * first, with a `DeprecationWarning`.
+   * substituted into the values {@link get}, {@link getSection} and the other
+   * readers return, after the JSON is parsed, as the Python SDK does, so a
+   * value can hold any character. A placeholder outside a JSON string
+   * (`"port": ${PORT}`) isn't JSON; it is still read, by substituting it into
+   * the file's text first, with a `DeprecationWarning`.
    * @param filePath - Path to the JSON config file.
    * @returns This instance for chaining.
    * @throws Error when the file doesn't exist, and SyntaxError when it isn't
@@ -91,8 +135,9 @@ export class ConfigLoader {
       return JSON.parse(raw) as Record<string, unknown>;
     } catch (err) {
       // A placeholder outside a JSON string parsed only after the earlier
-      // substitution into the text; it still does, for now
-      const interpolated = this.interpolateEnvVars(raw);
+      // substitution into the text; it still does, for now. Those inside
+      // strings are left for the readers, so nothing is substituted twice.
+      const interpolated = substituteOutsideStrings(raw);
       if (interpolated === raw) throw err;
       let data: Record<string, unknown>;
       try {
@@ -102,7 +147,7 @@ export class ConfigLoader {
       }
       warnDeprecated(
         'ConfigLoader: a ${VAR} placeholder outside a JSON string',
-        'put it in quotes ("port": "${PORT}"); get() types the result, as the Python SDK does.',
+        'put it in quotes ("port": "${PORT}"); getSection() types the result, as the Python SDK does.',
         'SIGNALWIRE_CONFIG_UNQUOTED_PLACEHOLDER_DEPRECATED',
       );
       return data;
@@ -215,26 +260,51 @@ export class ConfigLoader {
 
   /**
    * Retrieve a configuration value using a dot-notation path (e.g.
-   * `'server.port'`), with `${VAR|default}` substituted and the result typed,
-   * as {@link substituteVars} does and the Python SDK's `get()` does. Each
-   * name is one of an object's own keys.
+   * `'server.port'`, or `'list.0'` into an array), with `${VAR|default}`
+   * substituted into its strings. The result isn't typed: `"${PORT|3000}"`
+   * reads as the string `"3000"`. ({@link getSection} types it, as the Python
+   * SDK's `get()` does.) Each name is one of an object's own keys.
    * @param path - Dot-separated key path into the config object.
    * @param defaultValue - Value returned when the path does not exist.
    * @returns The resolved value, or defaultValue if not found.
+   * @throws Error for a value nested more than ten levels deep.
    */
   get<T = unknown>(path: string, defaultValue?: T): T {
+    const value = this.lookup(path);
+    return (
+      value === NOT_FOUND || value === undefined ? defaultValue : this.substituteText(value)
+    ) as T;
+  }
+
+  private lookup(path: string): unknown {
     const parts = path.split('.');
-    if (parts.some((p) => ConfigLoader.DANGEROUS_KEYS.has(p))) {
-      return defaultValue as T;
-    }
+    if (parts.some((p) => ConfigLoader.DANGEROUS_KEYS.has(p))) return NOT_FOUND;
     let current: unknown = this.data;
-
     for (const part of parts) {
-      if (!isObject(current) || !Object.hasOwn(current, part)) return defaultValue as T;
-      current = current[part];
+      if (typeof current !== 'object' || current === null || !Object.hasOwn(current, part)) {
+        return NOT_FOUND;
+      }
+      current = (current as Record<string, unknown>)[part];
     }
+    return current;
+  }
 
-    return (current !== undefined ? this.substituteVars(current) : defaultValue) as T;
+  /**
+   * `${VAR|default}` substituted into a value's strings, without typing the
+   * results: JSON objects and arrays are walked, anything else is left as it
+   * is.
+   */
+  private substituteText(value: unknown, maxDepth = 10): unknown {
+    if (maxDepth <= 0) throw new Error('Maximum variable substitution depth exceeded');
+    if (typeof value === 'string') return this.interpolateEnvVars(value);
+    if (Array.isArray(value)) return value.map((item) => this.substituteText(item, maxDepth - 1));
+    if (isPlainObject(value)) {
+      // fromEntries defines each key as data, so a "__proto__" key stays a key
+      return Object.fromEntries(
+        Object.entries(value).map(([k, v]) => [k, this.substituteText(v, maxDepth - 1)]),
+      );
+    }
+    return value;
   }
 
   /**
@@ -268,23 +338,18 @@ export class ConfigLoader {
    * @returns True if the path resolves to a defined value.
    */
   has(path: string): boolean {
-    const parts = path.split('.');
-    let current: unknown = this.data;
-
-    for (const part of parts) {
-      if (!isObject(current) || !Object.hasOwn(current, part)) return false;
-      current = current[part];
-    }
-    return true;
+    return this.lookup(path) !== NOT_FOUND;
   }
 
   /**
-   * Return a shallow copy of the entire configuration object. Canonical name,
-   * matching Python's `ConfigLoader.get_config()`.
-   * @returns A copy of the top-level config data.
+   * Return a copy of the entire configuration object, with `${VAR|default}`
+   * substituted into its strings as {@link get} substitutes them. Canonical
+   * name, matching Python's `ConfigLoader.get_config()`, which returns the
+   * file as written.
+   * @returns A copy of the config data.
    */
   getConfig(): Record<string, unknown> {
-    return { ...this.data };
+    return this.substituteText(this.data) as Record<string, unknown>;
   }
 
   /**
@@ -320,18 +385,17 @@ export class ConfigLoader {
    * @returns The configuration section as an object, or an empty object if not found.
    */
   getSection(section: string): Record<string, unknown> {
-    const value = this.get<Record<string, unknown>>(section);
-    if (value === undefined || value === null || typeof value !== 'object') {
-      return {};
-    }
+    const value = this.lookup(section);
+    if (typeof value !== 'object' || value === null) return {};
     return this.substituteVars(value) as Record<string, unknown>;
   }
 
   /**
    * Recursively substitute `${VAR|default}` environment variables in any value.
    *
-   * Walks strings, objects, and arrays. Coerces result strings to boolean
-   * (`"true"` / `"false"`) or number when appropriate.
+   * Walks strings, JSON objects and arrays; anything else is left as it is.
+   * Types each resulting string as the Python SDK does: see
+   * {@link _configScalar}.
    *
    * @param value - The value to process (string, object, array, or primitive).
    * @param maxDepth - Maximum recursion depth to prevent infinite loops (default: 10).
@@ -342,31 +406,16 @@ export class ConfigLoader {
       throw new Error('Maximum variable substitution depth exceeded');
     }
 
-    if (typeof value === 'string') {
-      const result = value.replace(
-        ENV_VAR_PATTERN,
-        (_match, varName: string, defaultValue?: string) => {
-          const envVal = process.env[varName.trim()];
-          if (envVal !== undefined) return envVal;
-          if (defaultValue !== undefined) return defaultValue;
-          return '';
-        },
-      );
-
-      return _configScalar(result);
-    }
+    if (typeof value === 'string') return _configScalar(this.interpolateEnvVars(value));
 
     if (Array.isArray(value)) {
       return value.map((item) => this.substituteVars(item, maxDepth - 1));
     }
 
-    if (value !== null && typeof value === 'object') {
+    if (isPlainObject(value)) {
       // fromEntries defines each key as data, so a "__proto__" key stays a key
       return Object.fromEntries(
-        Object.entries(value as Record<string, unknown>).map(([k, v]) => [
-          k,
-          this.substituteVars(v, maxDepth - 1),
-        ]),
+        Object.entries(value).map(([k, v]) => [k, this.substituteVars(v, maxDepth - 1)]),
       );
     }
 
@@ -458,12 +507,9 @@ export class ConfigLoader {
    * @returns The string with all env var references resolved.
    */
   interpolateEnvVars(input: string): string {
-    return input.replace(ENV_VAR_PATTERN, (_match, varName: string, defaultValue?: string) => {
-      const envVal = process.env[varName.trim()];
-      if (envVal !== undefined) return envVal;
-      if (defaultValue !== undefined) return defaultValue;
-      return '';
-    });
+    return input.replace(ENV_VAR_PATTERN, (_match, varName: string, defaultValue?: string) =>
+      envValue(varName, defaultValue),
+    );
   }
 }
 
@@ -471,7 +517,8 @@ export class ConfigLoader {
  * @internal A config string typed as the reference's `substitute_vars` types
  * a result: `"true"` / `"false"` in any case to a boolean, ASCII digits to an
  * integer, and ASCII digits with one `.` (`".5"` and `"5."` included) to a
- * float. Anything else stays a string.
+ * float. Anything else stays a string, as do digits past
+ * `Number.MAX_SAFE_INTEGER`, which a number can't hold exactly.
  * @param text - The string, after substitution.
  * @returns The typed value.
  */
@@ -479,7 +526,11 @@ export function _configScalar(text: string): string | number | boolean {
   const lower = text.toLowerCase();
   if (lower === 'true') return true;
   if (lower === 'false') return false;
-  if (/^[0-9]+$/.test(text)) return parseInt(text, 10);
+  // Digits past what a number holds exactly stay text, rather than rounded
+  if (/^[0-9]+$/.test(text)) {
+    const n = parseInt(text, 10);
+    return Number.isSafeInteger(n) ? n : text;
+  }
   if (/^[0-9]*\.[0-9]*$/.test(text) && /[0-9]/.test(text)) return parseFloat(text);
   return text;
 }

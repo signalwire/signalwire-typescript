@@ -521,7 +521,8 @@ export class AgentBase extends SWMLService {
     if (opts.configFile) {
       try {
         const loader = new ConfigLoader(opts.configFile);
-        serviceConfig = loader.get<Record<string, unknown>>('service') ?? {};
+        // Substituted and typed, as the reference reads it: a port is a number
+        serviceConfig = loader.getSection('service');
       } catch {
         // Config file not found or invalid — continue with constructor args
       }
