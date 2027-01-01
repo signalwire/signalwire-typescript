@@ -82,6 +82,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { _publicFetch } from '../PublicFetch.js';
+import { _atoi as atoi, _isTrue as isTrue } from '../Switches.js';
 
 /** The result the platform returns when nothing produced an output. */
 export const PLATFORM_ERROR_RESPONSE = 'There was an error processing this request.';
@@ -168,22 +169,6 @@ function replaceItem(container: Data, name: string, value: unknown): void {
 function stringItem(container: unknown, name: string): string | null {
   const value = objectItem(container, name);
   return typeof value === 'string' ? value : null;
-}
-
-/** C's atoi(): the leading integer, or 0. */
-function atoi(text: string): number {
-  const match = /^[ \t\n\v\f\r]*([+-]?\d+)/.exec(text);
-  return match ? Number.parseInt(match[1]!, 10) : 0;
-}
-
-/** JSON true, or a string FreeSWITCH's switch_true() accepts, as the platform reads a switch. */
-function isTrue(value: unknown): boolean {
-  if (value === true) return true;
-  if (typeof value !== 'string') return false;
-  if (['yes', 'on', 'true', 't', 'enabled', 'active', 'allow'].includes(value.toLowerCase())) {
-    return true;
-  }
-  return /^[+-]?\d+(\.\d+)?$/.test(value.trim()) && atoi(value) !== 0;
 }
 
 const CJSON_ESCAPES: Record<string, string> = {

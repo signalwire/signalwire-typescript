@@ -29,6 +29,8 @@ import { namedTools } from '../ContextBuilder.js';
 import { FunctionResult } from '../FunctionResult.js';
 import { RESERVED_FUNCTION_NAMES } from '../SemanticGate.js';
 import { SwaigFunction } from '../SwaigFunction.js';
+import { _pyStr as pyStr } from '../PyCompat.js';
+import { _isTrue as isTrue, _switchTrue as switchTrue } from '../Switches.js';
 import type { CallNext, ToolMiddleware } from '../ToolMiddleware.js';
 
 type Json = Record<string, unknown>;
@@ -181,7 +183,7 @@ export class CallSimulator {
   ended = false;
   /** The back_to_back_functions setting, as the last result left it. */
   chaining: unknown = 'forever';
-  /** Whether a result asked the model to wait for the caller. */
+  /** Whether the agent waits for the caller before its next turn. */
   waitingForUser = false;
   /** Every tool call so far. */
   calls: SimulatedCall[] = [];
@@ -238,6 +240,10 @@ export class CallSimulator {
   // Where the proposal (semantic_state's last change) starts in the call log
   private proposalAt: number | null = null;
   private actionStart = 0;
+  // The platform's count: each caller turn lowers it (as does a silence that
+  // runs out attention_timeout, which isn't simulated), and the agent waits
+  // while it is 1
+  private waitTurns = 0;
   // A reset step the call entered: past it, the model's view isn't simulated
   private resetStep: string | null = null;
 
@@ -254,6 +260,8 @@ export class CallSimulator {
     this.requestFields = structuredClone(opts.requestFields ?? {});
     const ai = aiVerb(JSON.parse(agent.renderSwml(this.callId)) as Json);
     this.params = structuredClone(asRecord(ai['params']));
+    this.waitTurns = initialWait(this.params);
+    this.waitingForUser = this.waitTurns === 1;
     this.globalData = {
       ...structuredClone(asRecord(ai['global_data'])),
       ...structuredClone(opts.globalData ?? {}),
@@ -296,7 +304,8 @@ export class CallSimulator {
   caller(text: string): this {
     // Stored before the next request, which is when a pending step is injected
     this.log({ role: 'user', content: text }, 'spoken');
-    this.waitingForUser = false;
+    if (this.waitTurns > 0) this.waitTurns -= 1;
+    this.waitingForUser = this.waitTurns === 1;
     return this;
   }
 
@@ -668,7 +677,16 @@ export class CallSimulator {
       this.marks.set(String(value), this.actionStart);
       while (this.marks.size > MAX_MARKS) this.marks.delete(this.marks.keys().next().value!);
     } else if (key === 'wait_for_user') {
-      this.waitingForUser = Boolean(value);
+      // As the platform reads it: true (or a true string) is 1, a number is
+      // the count (0 cancels), "answer_first" is 2, and false changes nothing
+      if (isTrue(value)) {
+        this.waitTurns = 1;
+      } else if (typeof value === 'number') {
+        this.waitTurns = wholeNumber(value);
+      } else if (value === 'answer_first') {
+        this.waitTurns = 2;
+      }
+      this.waitingForUser = this.waitTurns === 1;
     } else if (key === 'hangup' || key === 'stop') {
       this.ended = true;
     }
@@ -1105,6 +1123,28 @@ export class RequestRecorder {
       .filter((line) => line.trim())
       .map((line) => JSON.parse(line) as Json);
   }
+}
+
+/**
+ * The wait a call starts with, as the platform sets it: an outbound call (the
+ * `direction` param) waits for the callee, the `wait_for_user` param decides
+ * over that, and `speak_when_spoken_to` always waits.
+ */
+function initialWait(params: Json): number {
+  let turns = 0;
+  const direction = params['direction'];
+  if (typeof direction === 'string' && direction.toLowerCase() === 'outbound') turns = 1;
+  const wait: unknown = params['wait_for_user'];
+  if (wait !== undefined && wait !== null) turns = switchTrue(pyStr(wait)) ? 1 : 0;
+  if (isTrue(params['speak_when_spoken_to'])) turns = 1;
+  return turns;
+}
+
+/** A number cut to its whole part, as Python's `int()` cuts one; NaN and infinity throw, as there. */
+function wholeNumber(value: number): number {
+  if (Number.isNaN(value)) throw new Error('cannot convert float NaN to integer');
+  if (!Number.isFinite(value)) throw new Error('cannot convert float infinity to integer');
+  return Math.trunc(value);
 }
 
 function aiVerb(swml: Json): Json {
