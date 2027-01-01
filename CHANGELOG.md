@@ -3,6 +3,17 @@
 All notable changes to `@signalwire/sdk` are documented here. This project
 follows [Semantic Versioning](https://semver.org/).
 
+## 3.20.2 (2027-01-01)
+
+Ports Python SDK 3.20.1.
+
+### Fixed
+
+- The `SwaigRequest` tool-call `id` description named parts of the
+  platform's build. It now describes what a webhook sees: the id the
+  platform makes for Gemini, and the same id on a retry after a failed
+  connection or a 5xx.
+
 ## 3.20.1 (2027-01-01)
 
 ### Changed
