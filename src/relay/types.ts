@@ -176,7 +176,7 @@ export type CollectConfig = Omit<CallingCollectParams, 'node_id' | 'call_id' | '
 
 /**
  * A device descriptor accepted by `connect()` / `refer()` / `tap()`. Same
- * wire-or-flat duality as {@link PlayItem}: {@link normalizeDevice} accepts a
+ * wire-or-flat duality as {@link PlayItem}: `normalizeDevice` accepts a
  * flat `{ type, to, from, … }` and expands it into `{ type, params }`, so the
  * accepted-input type is an object with a `type` plus arbitrary other fields.
  */

@@ -11,11 +11,11 @@ import type { Device } from './types.js';
 
 /**
  * Raw RELAY wire payload — a `signalwire.event` notification dict. Field
- * names/types are server-defined; access goes through {@link pick}, which
+ * names/types are server-defined; access goes through `pick`, which
  * applies a boundary cast to the expected field type while preserving the
  * exact `value ?? default` runtime semantics.
  */
-type EventPayload = Record<string, unknown>;
+export type EventPayload = Record<string, unknown>;
 
 /**
  * Boundary accessor for raw wire fields. Compile-time only: identical at
