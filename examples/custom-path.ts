@@ -31,7 +31,7 @@ agent.defineTool({
   parameters: {},
   handler: () => {
     return new FunctionResult(
-      `This agent is running at the custom path /my-custom-agent on port 3000.`,
+      `This agent is running at the custom path /my-custom-agent on port ${agent.port}.`,
     );
   },
 });

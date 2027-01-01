@@ -156,16 +156,17 @@ function checkGenericSafe(): void {
 
 // ── Check 6: example servers honour $PORT ─────────────────────────────────
 // A literal port in an agent's or server's options overrides the SDK's
-// `$PORT ?? 3000` default, so the example can't be moved off its port.
-const LITERAL_PORT_OPTION = /^\s*port:\s*\d+,?\s*$/;
-const LITERAL_SERVER_PORT = /new (AgentServer|AgentBase|SWMLService)\(\{[^}]*\bport:\s*\d+/;
+// `$PORT ?? 3000` default, so the example can't be moved off its port. Only
+// the agent examples serve; the REST and RELAY examples' ports are call
+// parameters (an RTP or SIP port), not a server's.
+const LITERAL_PORT = /\bport:\s*(?:[\w.?]+\s*\?\?\s*)?\d+\b/;
 
 function checkExamplePorts(): void {
-  for (const root of EXAMPLE_DIRS) {
+  for (const root of ['examples']) {
     for (const file of listTsFiles(root)) {
       const lines = fs.readFileSync(file, 'utf-8').split('\n');
       for (let i = 0; i < lines.length; i++) {
-        if (LITERAL_PORT_OPTION.test(lines[i]) || LITERAL_SERVER_PORT.test(lines[i])) {
+        if (LITERAL_PORT.test(lines[i])) {
           violations.push(
             `${file}:${i + 1}: hardcoded server port — use \`parseInt(process.env['PORT'] ?? '3000', 10)\` or leave it out. found: ${lines[i].trim()}`,
           );
@@ -180,28 +181,28 @@ function checkExamplePorts(): void {
 // names the REST API exposes (the FreeSWITCH connector) are not internals.
 const PLATFORM_INTERNALS = new RegExp(
   [
-    'mod_openai',
-    'mod_infrastructure',
-    'switchblade',
+    '\\bmod_[a-z][a-z_]*',
+    '[sS]witchblade',
     'JObject',
     'swclt',
     'prime-rails',
-    'check_active',
-    'cJSON',
+    '\\bcheck_active\\b',
+    '[cC][jJ][sS][oO][nN]',
     'libcurl',
     'CURLOPT_\\w+',
     'CURLINFO_\\w+',
-    'CURL_REDIR\\w*',
+    'CURL_[A-Z_]+',
     'curl_easy_\\w+',
     'Curl_\\w+',
-    'switch_(url_encode|regex_match|true)',
-    'SWITCH_URL_UNSAFE',
+    "platform'?s curl",
+    'as curl (does|follows|reports)',
+    'SWITCH_[A-Z_]+',
+    '\\bswitch_(core|channel|event|url|regex|true|xml|ivr|log|mutex|thread|stream|file|buffer)[a-z_]*',
     "FreeSWITCH's",
+    '\\b[a-z_]{3,}\\.(c|h|cpp)\\b',
     '\\b\\w+\\.(c|cpp|h):\\d+',
-    '\\b(transfer|http)\\.c\\b',
     '\\b[A-Z]\\w+\\.cs\\b',
   ].join('|'),
-  'i',
 );
 const INTERNALS_ROOTS = ['src', 'docs', 'tests', 'examples', 'rest', 'relay'];
 const INTERNALS_FILES = ['README.md', 'CHANGELOG.md', 'CLAUDE.md'];
