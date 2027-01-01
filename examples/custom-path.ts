@@ -12,7 +12,8 @@ import { AgentBase, FunctionResult } from '@signalwire/sdk';
 export const agent = new AgentBase({
   name: 'custom-path-agent',
   route: '/my-custom-agent',
-  port: 3000,
+  // $PORT when it's set, otherwise 3000
+  port: parseInt(process.env['PORT'] ?? '3000', 10),
   basicAuth: [
     process.env['SWML_BASIC_AUTH_USER'] ?? 'user',
     process.env['SWML_BASIC_AUTH_PASSWORD'] ?? 'pass',

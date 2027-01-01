@@ -74,7 +74,8 @@ sales.defineTool({
 });
 
 // --- Server ---
-const server = new AgentServer({ port: 3000 });
+// $PORT when it's set, otherwise 3000
+const server = new AgentServer({ port: parseInt(process.env['PORT'] ?? '3000', 10) });
 server.register(support);
 server.register(sales);
 server.run();

@@ -20,6 +20,8 @@
  *   5. Nothing the SDK ships or tests names how the platform is built: its
  *      modules, source files, internal function or library names. Describe
  *      the platform's behaviour instead ("as the platform prints it").
+ *   6. An example server doesn't hardcode its port: `$PORT` moves it, as it
+ *      moves the SDK's default.
  *
  * Run: `npx tsx scripts/check-ts-idioms.ts` (wired into run-ci's LINT gate).
  */
@@ -152,6 +154,27 @@ function checkGenericSafe(): void {
   }
 }
 
+// ── Check 6: example servers honour $PORT ─────────────────────────────────
+// A literal port in an agent's or server's options overrides the SDK's
+// `$PORT ?? 3000` default, so the example can't be moved off its port.
+const LITERAL_PORT_OPTION = /^\s*port:\s*\d+,?\s*$/;
+const LITERAL_SERVER_PORT = /new (AgentServer|AgentBase|SWMLService)\(\{[^}]*\bport:\s*\d+/;
+
+function checkExamplePorts(): void {
+  for (const root of EXAMPLE_DIRS) {
+    for (const file of listTsFiles(root)) {
+      const lines = fs.readFileSync(file, 'utf-8').split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        if (LITERAL_PORT_OPTION.test(lines[i]) || LITERAL_SERVER_PORT.test(lines[i])) {
+          violations.push(
+            `${file}:${i + 1}: hardcoded server port — use \`parseInt(process.env['PORT'] ?? '3000', 10)\` or leave it out. found: ${lines[i].trim()}`,
+          );
+        }
+      }
+    }
+  }
+}
+
 // ── Check 5: no platform internals ─────────────────────────────────────────
 // The public SDK says what the platform does, never how it is built. Product
 // names the REST API exposes (the FreeSWITCH connector) are not internals.
@@ -219,6 +242,7 @@ checkGeneratedIndexSig();
 checkDeadCasts();
 checkGenericSafe();
 checkPlatformInternals();
+checkExamplePorts();
 
 if (violations.length) {
   console.error(`check-ts-idioms: ${violations.length} violation(s):`);
